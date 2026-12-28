@@ -357,6 +357,7 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) NSPoint hoverDocPos;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *navHistory;
 @property (nonatomic, strong) NSMutableSet<NSString *> *collapsedFolders;
+@property (nonatomic, strong) NSTextField *termInput;
 @end
 
 static const CGFloat kActivityW = 52.0;
@@ -520,6 +521,16 @@ static const CGFloat kLineH     = 21.0;
         _hoverDocText = nil;
         _navHistory = [NSMutableArray array];
         _collapsedFolders = [NSMutableSet set];
+        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+        _termInput = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        _termInput.font = [NSFont fontWithName:@"Menlo" size:11.5] ?: [NSFont monospacedSystemFontOfSize:11.5 weight:NSFontWeightRegular];
+        _termInput.backgroundColor = colorFromRGB(0x18181A);
+        _termInput.textColor = [NSColor whiteColor];
+        _termInput.bordered = YES;
+        _termInput.placeholderString = @"Type command and press Enter (e.g. git status, ls, ./diteditor test)...";
+        _termInput.target = self;
+        _termInput.action = @selector(submitTerminalInput:);
+        [self addSubview:_termInput];
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -995,6 +1006,33 @@ static const CGFloat kLineH     = 21.0;
     [self setNeedsDisplay:YES];
 }
 
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    return NSDragOperationCopy;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    NSPasteboard *pb = [sender draggingPasteboard];
+    NSArray<NSURL *> *urls = [pb readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    for (NSURL *u in urls) {
+        if (u.path) [self openFilePath:u.path];
+    }
+    return urls.count > 0;
+}
+
+- (void)submitTerminalInput:(NSTextField *)sender {
+    NSString *cmd = [sender.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (cmd.length == 0) return;
+    sender.stringValue = @"";
+    [[self window] makeFirstResponder:self];
+    if (!self.workspaceTrusted) {
+        self.terminalOutput = @"Blocked: Workspace is in Restricted Mode. Click 'Restricted' in status bar to trust.\n";
+        [self setNeedsDisplay:YES]; return;
+    }
+    self.terminalOutput = [NSString stringWithFormat:@"$ %@\n%@", cmd, runShell(cmd, self.workspaceDir)];
+    [self refreshGitStatus];
+    [self setNeedsDisplay:YES];
+}
+
 - (void)goToDefinitionUnderCursor {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -1008,6 +1046,21 @@ static const CGFloat kLineH     = 21.0;
             [self pushNavHistory];
             [self jumpToLine:(NSInteger)(i + 1)];
             return;
+        }
+    }
+    // Cross-file workspace search for definition
+    for (NSString *rel in self.explorerFiles) {
+        NSString *full = [self.workspaceDir stringByAppendingPathComponent:rel];
+        NSString *content = [NSString stringWithContentsOfFile:full encoding:NSUTF8StringEncoding error:nil];
+        if (!content) continue;
+        NSArray<NSString *> *flines = [content componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+        for (NSUInteger i = 0; i < flines.count; i++) {
+            if ([flines[i] hasPrefix:[needle stringByAppendingString:@" "]]) {
+                [self pushNavHistory];
+                [self openFilePath:full];
+                [self jumpToLine:(NSInteger)(i + 1)];
+                return;
+            }
         }
     }
 }
@@ -1836,8 +1889,13 @@ static const CGFloat kLineH     = 21.0;
         [self setNeedsDisplay:YES]; return;
     }
 
-    // Tab bar clicks
+    // Tab bar clicks (+ new tab button after last tab)
     if (p.x >= edX && p.y < kTabH) {
+        CGFloat plusX = edX + self.tabs.count * kTabW;
+        if (p.x >= plusX && p.x <= plusX + 32) {
+            [self newScratchTab];
+            return;
+        }
         NSInteger tidx = (NSInteger)((p.x - edX) / kTabW);
         CGFloat lx = (p.x - edX) - tidx * kTabW;
         if (tidx >= 0 && tidx < (NSInteger)self.tabs.count) {
@@ -2044,6 +2102,15 @@ static const CGFloat kLineH     = 21.0;
             [disp drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: dc}];
             cx += charW;
             colOnRow++;
+        }
+        // Subtle Inlay Hint for Dit function effect badges
+        if (ch0 == 'f' && isdigit(ch1) && cx < px + pw - 64) {
+            NSMutableString *sig = [NSMutableString string];
+            for (int32_t sp = ls; sp < le && sig.length < 28; sp++) [sig appendFormat:@"%c", (char)dit_f19(tab.buf, sp)];
+            NSString *hint = [sig containsString:@"@i"] ? @"stdio" : ([sig containsString:@"@f"] ? @"fs" : ([sig containsString:@"@n"] ? @"net" : ([sig containsString:@"@t"] ? @"clock" : @"pure")));
+            CGFloat hx = cx + 10;
+            drawRoundedBox(NSMakeRect(hx, y + 3, 38, 15), 4, colorFromRGB(0x2B2B30), nil);
+            [hint drawAtPoint:NSMakePoint(hx + 6, y + 4) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:9.5], NSForegroundColorAttributeName: gutterFg}];
         }
         // Inline Color Picker Swatch for #RRGGBB or 0xRRGGBB literals
         NSMutableString *lineStr = [NSMutableString string];
@@ -2261,6 +2328,9 @@ static const CGFloat kLineH     = 21.0;
             tx += kTabW;
         }
         [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
+        if (tx + 28 < W) {
+            drawIconPlus(NSMakePoint(tx + 10, 13), gutterFg);
+        }
 
     // Breadcrumb + Command Center pill
     NSString *crumb = [NSString stringWithFormat:@"DitEditor  ›  %@%@", tab.title, self.splitEnabled ? @"   [Split View — Cmd+\\]" : @""];
@@ -2393,9 +2463,15 @@ static const CGFloat kLineH     = 21.0;
         [@"Replace All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 70, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: [NSColor whiteColor]}];
     }
 
-    // Bottom panel
+    // Bottom panel (embedded live shell input in TERMINAL tab)
     if (self.panelOpen && !self.zenMode) {
         CGFloat py = H - bottomH;
+        if (self.panelTab == 0) {
+            self.termInput.hidden = NO;
+            self.termInput.frame = NSMakeRect(edX + 12, py + kPanelH - 28, W - edX - 24, 22);
+        } else {
+            self.termInput.hidden = YES;
+        }
         [bgColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, kPanelH));
         [borderColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, 1));
         NSArray<NSString *> *ptabs = @[@"TERMINAL", @"PROBLEMS", @"OUTPUT"];
@@ -2440,8 +2516,11 @@ static const CGFloat kLineH     = 21.0;
                 dy += 15;
             }
         } else {
-            [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+            CGFloat textH = (self.panelTab == 0) ? (kPanelH - 68) : (kPanelH - 42);
+            [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, textH) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         }
+    } else {
+        self.termInput.hidden = YES;
     }
 
     // Autocomplete popup (Ctrl+Space)
