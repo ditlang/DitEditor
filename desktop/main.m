@@ -49,6 +49,7 @@ extern int32_t dit_f101(int32_t tm);
 extern int32_t dit_f102(int32_t tm);
 extern int32_t dit_f103(int32_t tm, int32_t ed);
 extern int32_t dit_f106(int32_t tm, int32_t idx);
+extern int32_t dit_f107(int32_t tm);
 extern int32_t dit_f108(int32_t tm, int32_t idx);
 extern int32_t dit_f110(int32_t w, int32_t h, int32_t sw);
 extern int32_t dit_f111(int32_t geo, int32_t mode);
@@ -249,6 +250,7 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *gitAddedLines;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *gitModLines;
 @property (nonatomic, assign) BOOL pinned;
+@property (nonatomic, assign) NSInteger savedScrollLine;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, copy) NSString *title;
 @end
@@ -344,6 +346,7 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) CFAbsoluteTime lastKeyTime;
 @property (nonatomic, assign) BOOL centeredLayout;
 @property (nonatomic, assign) BOOL findRegex;
+@property (nonatomic, assign) BOOL findRegexInvalid;
 @end
 
 static const CGFloat kActivityW = 52.0;
@@ -409,13 +412,37 @@ static const CGFloat kLineH     = 21.0;
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+- (void)switchToTabIndex:(NSInteger)idx {
+    DitTab *cur = [self activeTab];
+    if (cur) cur.savedScrollLine = self.scrollLine;
+    dit_f106(self.tabMgr, (int32_t)idx);
+    DitTab *nxt = [self activeTab];
+    self.scrollLine = nxt ? nxt.savedScrollLine : 0;
+    [self.extraCursors removeAllObjects];
+    self.peekVisible = NO;
+    [self updateWindowTitle];
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)deleteSelectionInTab:(DitTab *)tab {
+    if (!tab || !dit_f33(tab.sel)) return NO;
+    int32_t s = dit_f34(tab.sel), e = dit_f35(tab.sel);
+    if (e <= s) { dit_f32(tab.sel); return NO; }
+    dit_f26(tab.buf, e);
+    for (int32_t i = s; i < e; i++) dit_f87(tab.ed, 2, 0);
+    dit_f32(tab.sel);
+    return YES;
+}
+
 - (void)replaceBufferText:(DitTab *)tab withText:(NSString *)text {
     int32_t len = dit_f14(tab.buf);
     dit_f26(tab.buf, len);
     for (int32_t i = 0; i < len; i++) dit_f87(tab.ed, 2, 0);
     NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
     const uint8_t *bytes = utf8.bytes;
-    for (NSUInteger i = 0; i < utf8.length && i < 16000; i++) {
+    int32_t cap = dit_f14(tab.buf) + 1;
+    (void)cap;
+    for (NSUInteger i = 0; i < utf8.length && i < 120000; i++) {
         dit_f15(tab.buf, (int32_t)bytes[i]);
     }
     dit_f26(tab.buf, 0);
@@ -462,6 +489,7 @@ static const CGFloat kLineH     = 21.0;
         _lastKeyTime = 0;
         _centeredLayout = NO;
         _findRegex = NO;
+        _findRegexInvalid = NO;
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -644,19 +672,21 @@ static const CGFloat kLineH     = 21.0;
 
 - (void)createScratchTabWithTitle:(NSString *)title text:(NSString *)text {
     DitTab *tab = [DitTab new];
-    tab.buf = dit_f10(16384);
+    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
+    int32_t needed = (int32_t)MAX((NSUInteger)16384, utf8.length + 8192);
+    if (needed > 131072) needed = 131072;
+    tab.buf = dit_f10(needed);
     tab.hist = dit_f40(256);
     tab.sel = dit_f30();
     tab.vp = dit_f37(30, 100);
     tab.ed = dit_f80(tab.buf, tab.hist, tab.sel, tab.vp);
-    tab.fold = dit_f190(512);
+    tab.fold = dit_f190(2048);
     tab.gitAddedLines = [NSMutableSet set];
     tab.gitModLines = [NSMutableSet set];
     tab.title = title;
     tab.path = nil;
-    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
     const uint8_t *bytes = utf8.bytes;
-    for (NSUInteger i = 0; i < utf8.length && i < 16000; i++) dit_f15(tab.buf, (int32_t)bytes[i]);
+    for (NSUInteger i = 0; i < utf8.length && i < (NSUInteger)(needed - 16); i++) dit_f15(tab.buf, (int32_t)bytes[i]);
     dit_f26(tab.buf, 0);
     dit_f86(tab.ed);
     [self.tabs addObject:tab];
@@ -1008,12 +1038,14 @@ static const CGFloat kLineH     = 21.0;
 - (void)recomputeFindMatches {
     [self.findMatches removeAllObjects];
     self.findCurrent = 0;
+    self.findRegexInvalid = NO;
     DitTab *tab = [self activeTab];
     if (!tab || self.findQuery.length == 0) return;
     NSString *text = [self bufferText:tab.buf];
     if (self.findRegex) {
-        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:self.findQuery options:NSRegularExpressionCaseInsensitive error:nil];
-        if (!rx) return;
+        NSError *err = nil;
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:self.findQuery options:NSRegularExpressionCaseInsensitive error:&err];
+        if (err || !rx) { self.findRegexInvalid = YES; return; }
         NSArray<NSTextCheckingResult *> *ms = [rx matchesInString:text options:0 range:NSMakeRange(0, text.length)];
         for (NSTextCheckingResult *m in ms) [self.findMatches addObject:@(m.range.location)];
         return;
@@ -1032,10 +1064,18 @@ static const CGFloat kLineH     = 21.0;
     DitTab *tab = [self activeTab];
     if (!tab || self.findQuery.length == 0) return;
     NSString *text = [self bufferText:tab.buf];
-    NSString *updated = [text stringByReplacingOccurrencesOfString:self.findQuery
-                                                        withString:self.replaceQuery
-                                                           options:NSCaseInsensitiveSearch
-                                                             range:NSMakeRange(0, text.length)];
+    NSString *updated;
+    if (self.findRegex) {
+        NSError *err = nil;
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:self.findQuery options:NSRegularExpressionCaseInsensitive error:&err];
+        if (err || !rx) { self.findRegexInvalid = YES; [self setNeedsDisplay:YES]; return; }
+        updated = [rx stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:self.replaceQuery];
+    } else {
+        updated = [text stringByReplacingOccurrencesOfString:self.findQuery
+                                                 withString:self.replaceQuery
+                                                    options:NSCaseInsensitiveSearch
+                                                      range:NSMakeRange(0, text.length)];
+    }
     [self replaceBufferText:tab withText:updated];
     [self recomputeFindMatches];
     self.terminalOutput = [NSString stringWithFormat:@"Replaced occurrences of '%@' with '%@'\n", self.findQuery, self.replaceQuery];
@@ -1084,6 +1124,11 @@ static const CGFloat kLineH     = 21.0;
 }
 
 - (void)runTerminalCommandPrompt {
+    if (!self.workspaceTrusted) {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = @"Blocked: Workspace is in Restricted Mode. Click 'Restricted' in status bar to trust.\n";
+        [self setNeedsDisplay:YES]; return;
+    }
     NSAlert *a = [NSAlert new];
     a.messageText = @"Run Terminal Command";
     NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
@@ -1101,6 +1146,11 @@ static const CGFloat kLineH     = 21.0;
 }
 
 - (void)gitCommitPrompt {
+    if (!self.workspaceTrusted) {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = @"Blocked: Workspace is in Restricted Mode. Click 'Restricted' in status bar to trust.\n";
+        [self setNeedsDisplay:YES]; return;
+    }
     NSAlert *a = [NSAlert new];
     a.messageText = @"Git Commit";
     NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
@@ -1109,7 +1159,8 @@ static const CGFloat kLineH     = 21.0;
     [a addButtonWithTitle:@"Commit"];
     [a addButtonWithTitle:@"Cancel"];
     if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0) {
-        NSString *out = runShell([NSString stringWithFormat:@"git add -A && git commit -m \"%@\"", tf.stringValue], self.workspaceDir);
+        NSString *safeMsg = [[tf.stringValue stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+        NSString *out = runShell([NSString stringWithFormat:@"git add -A && git commit -m \"%@\"", safeMsg], self.workspaceDir);
         self.panelOpen = YES;
         self.panelTab = 0;
         self.terminalOutput = out;
@@ -1264,6 +1315,11 @@ static const CGFloat kLineH     = 21.0;
     }
 
     // 6. Global Ctrl & Option shortcuts
+    if ((mods & NSEventModifierFlagControl) && keyCode == 48) {
+        int32_t nextIdx = dit_f107(self.tabMgr);
+        [self switchToTabIndex:nextIdx];
+        return;
+    }
     if ((mods & NSEventModifierFlagControl) && [chars isEqualToString:@"g"]) {
         self.gotoLineVisible = YES; [self.gotoLineQuery setString:@""]; [self setNeedsDisplay:YES]; return;
     }
@@ -1313,6 +1369,17 @@ static const CGFloat kLineH     = 21.0;
         if ([chars isEqualToString:@"j"]) { self.panelOpen = !self.panelOpen; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"r"]) { [self runDitCheck]; return; }
         if ([chars isEqualToString:@"a"]) { dit_f31(tab.sel, 0, dit_f14(tab.buf)); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"x"] && dit_f33(tab.sel)) {
+            int32_t s = dit_f34(tab.sel), e = dit_f35(tab.sel);
+            NSString *all = [self bufferText:tab.buf];
+            if (s >= 0 && e <= (int32_t)all.length && e > s) {
+                [[NSPasteboard generalPasteboard] clearContents];
+                [[NSPasteboard generalPasteboard] setString:[all substringWithRange:NSMakeRange(s, e - s)] forType:NSPasteboardTypeString];
+                [self deleteSelectionInTab:tab];
+                [self ensureCursorVisible]; [self updateWindowTitle]; [self setNeedsDisplay:YES];
+            }
+            return;
+        }
         if ([chars isEqualToString:@"c"] && dit_f33(tab.sel)) {
             int32_t s = dit_f34(tab.sel), e = dit_f35(tab.sel);
             NSString *all = [self bufferText:tab.buf];
@@ -1343,6 +1410,7 @@ static const CGFloat kLineH     = 21.0;
         case 125: [self moveCursorVertical:1]; break;
         case 126: [self moveCursorVertical:-1]; break;
         case 51:
+            if ([self deleteSelectionInTab:tab]) { [self ensureCursorVisible]; break; }
             if (self.extraCursors.count > 0) {
                 int32_t orig = dit_f12(tab.buf);
                 NSArray<NSNumber *> *sorted = [self.extraCursors sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"self" ascending:NO]]];
@@ -1536,7 +1604,7 @@ static const CGFloat kLineH     = 21.0;
         CGFloat lx = (p.x - edX) - tidx * kTabW;
         if (tidx >= 0 && tidx < (NSInteger)self.tabs.count) {
             if (lx > kTabW - 24 && self.tabs.count > 1) [self closeTabAtIndex:tidx];
-            else { dit_f106(self.tabMgr, (int32_t)tidx); self.scrollLine = 0; [self updateWindowTitle]; [self setNeedsDisplay:YES]; }
+            else { [self switchToTabIndex:tidx]; }
         }
         return;
     }
@@ -2077,11 +2145,11 @@ static const CGFloat kLineH     = 21.0;
         NSRect fr = NSMakeRect(edRight - fw - 12, kTabH + kCrumbH + 6, fw, fh);
         [sidebarColor setFill]; NSRectFill(fr);
         [accentColor setFill]; NSRectFill(NSMakeRect(fr.origin.x, fr.origin.y, fw, 1.5));
-        NSString *mInfo = self.findMatches.count > 0 ? [NSString stringWithFormat:@"%ld/%lu", (long)(self.findCurrent % (NSInteger)self.findMatches.count) + 1, (unsigned long)self.findMatches.count] : @"0/0";
+        NSString *mInfo = self.findRegexInvalid ? @"ERR" : (self.findMatches.count > 0 ? [NSString stringWithFormat:@"%ld/%lu", (long)(self.findCurrent % (NSInteger)self.findMatches.count) + 1, (unsigned long)self.findMatches.count] : @"0/0");
         [[NSString stringWithFormat:@"Find: %@%@", self.findQuery, !self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         drawRoundedBox(NSMakeRect(fr.origin.x + fw - 74, fr.origin.y + 6, 24, 18), 4, self.findRegex ? statusColor : bgColor, borderColor);
         [@".*" drawAtPoint:NSMakePoint(fr.origin.x + fw - 68, fr.origin.y + 7) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: self.findRegex ? [NSColor whiteColor] : gutterFg}];
-        [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+        [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: self.findRegexInvalid ? colorFromRGB(0xF48771) : gutterFg}];
         [[NSString stringWithFormat:@"Repl: %@%@", self.replaceQuery, self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         drawRoundedBox(NSMakeRect(fr.origin.x + fw - 76, fr.origin.y + 31, 68, 20), 4, statusColor, nil);
         [@"Replace All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 70, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: [NSColor whiteColor]}];
