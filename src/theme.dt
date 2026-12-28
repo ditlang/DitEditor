@@ -1,0 +1,27 @@
+;; DitEditor / src/theme.dt
+;; VS Code Dark+ (0) and Light+ (1) semantic color tokens (0x00RRGGBB)
+;; Function IDs: f70..f77
+
+;; f70: theme_bg(dark_or_light) -> editor background
+f70 i>i ~ = 0 #0 #1973790 #16777215
+
+;; f71: theme_fg(mode) -> default foreground
+f71 i>i ~ = 0 #0 #13948116 #328965
+
+;; f72: theme_sidebar(mode) -> explorer sidebar background
+f72 i>i ~ = 0 #0 #2434342 #15987699
+
+;; f73: theme_status_bg(mode) -> VS Code blue status bar
+f73 i>i ~ = 0 #0 #31257 #31257
+
+;; f74: theme_active_line(mode) -> current line highlight
+f74 i>i ~ = 0 #0 #2631720 #15395562
+
+;; f75: theme_accent(mode) -> cursor / selection accent
+f75 i>i ~ = 0 #0 #2529500 #16744448
+
+;; f76: theme_gutter_fg(mode) -> line number gutter text
+f76 i>i ~ = 0 #0 #8750469 #2266810
+
+;; f77: theme_pack_rgb(r, g, b) -> pack RGB channels to 0x00RRGGBB
+f77 iii>i + + * 0 #65536 * 1 #256 2

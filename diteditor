@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+DIT_BIN="${DIT:-}"
+if [ -z "$DIT_BIN" ]; then
+  if command -v dit >/dev/null 2>&1; then
+    DIT_BIN="$(command -v dit)"
+  elif [ -x "$ROOT/../Dit/dit" ]; then
+    DIT_BIN="$ROOT/../Dit/dit"
+  else
+    echo "error: dit compiler not found. Set DIT=/path/to/dit" >&2
+    exit 1
+  fi
+fi
+
+CMD="${1:-help}"
+shift || true
+
+case "$CMD" in
+  list)
+    cat <<'EOF'
+DitEditor Modules (src/):
+  buffer.dt   Gap buffer text engine (O(1) insert/delete/move)
+  lines.dt    Line index, row/col calculation, navigation
+  cursor.dt   Selection range and viewport scrolling state
+  undo.dt     Deterministic undo/redo operation stack
+  syntax.dt   ASCII lexer, token classifier & Dark+ palette
+  search.dt   Find char fwd/back, word boundaries, bracket matching
+  theme.dt    VS Code Dark+ / Light+ semantic color tokens
+  command.dt  Editor state & command palette dispatcher
+  render.dt   Pure-Dit ANSI terminal renderer (zero C/ncurses)
+
+Examples:
+  demo        examples/demo.dt   Standalone colorized ANSI editor demo
+EOF
+    ;;
+  check)
+    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/render.dt examples/demo.dt tests/core_test.dt; do
+      echo "checking $f"
+      "$DIT_BIN" check "$f"
+    done
+    ;;
+  test)
+    "$DIT_BIN" run tests/core_test.dt
+    ;;
+  run)
+    "$DIT_BIN" run examples/demo.dt
+    ;;
+  build)
+    OUT="${1:-build/diteditor}"
+    mkdir -p "$(dirname "$OUT")"
+    "$DIT_BIN" build examples/demo.dt "$OUT"
+    ls -lh "$OUT"
+    ;;
+  bench)
+    mkdir -p build
+    BIN="build/diteditor"
+    "$DIT_BIN" build examples/demo.dt "$BIN"
+    SIZE=$(wc -c < "$BIN" | tr -d ' ')
+    echo "[diteditor] binary=${SIZE} bytes"
+    /usr/bin/time -p "$BIN" > /dev/null
+    ;;
+  help|*)
+    cat <<'EOF'
+DitEditor CLI (pure Dit VS Code alternative)
+
+Usage:
+  ./diteditor list         List core modules and examples
+  ./diteditor check        Type & effect check all .dt modules, examples, and tests
+  ./diteditor test         Run deterministic pure-Dit assertion suite
+  ./diteditor run          Run the standalone ANSI editor demo
+  ./diteditor build [out]  Compile standalone native binary
+  ./diteditor bench        Print binary size and render timing
+
+Env:
+  DIT=/path/to/dit   Override path to the Dit compiler binary
+EOF
+    ;;
+esac

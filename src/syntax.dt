@@ -1,0 +1,36 @@
+;; DitEditor / src/syntax.dt
+;; Deterministic ASCII lexer / token classifier & VS Code Dark+ colors
+;; Token kinds:
+;;   0 = whitespace, 1 = ident/keyword, 2 = number, 3 = string quote
+;;   4 = comment (';' or '#'), 5 = operator, 6 = delimiter, 7 = other
+;; Function IDs: f50..f59
+
+;; f50: tok_is_space(ch) -> space, tab, LF, CR
+f50 i>i ~ = 0 #32 #1 ~ = 0 #9 #1 ~ = 0 #10 #1 ~ = 0 #13 #1 #0
+
+;; f51: tok_is_digit(ch) -> '0'..'9'
+f51 i>i ~ < 0 #48 #0 ~ > 0 #57 #0 #1
+
+;; f52: tok_is_alpha(ch) -> 'A'..'Z' or 'a'..'z' or '_'
+f52 i>i ~ = 0 #95 #1 ~ > 0 #64 ~ < 0 #91 #1 ~ > 0 #96 ~ < 0 #123 #1 #0 #0 #0
+
+;; f53: tok_is_ident(ch) -> alpha or digit
+f53 i>i ~ = c52 0 #1 #1 c51 0
+
+;; f54: tok_is_op(ch) -> + - * / = < > ! ~ : . ^
+f54 i>i ~ = 0 #43 #1 ~ = 0 #45 #1 ~ = 0 #42 #1 ~ = 0 #47 #1 ~ = 0 #61 #1 ~ = 0 #60 #1 ~ = 0 #62 #1 ~ = 0 #33 #1 ~ = 0 #126 #1 ~ = 0 #58 #1 ~ = 0 #46 #1 ~ = 0 #94 #1 #0
+
+;; f55: tok_is_delim(ch) -> ( ) [ ] { } , ;
+f55 i>i ~ = 0 #40 #1 ~ = 0 #41 #1 ~ = 0 #91 #1 ~ = 0 #93 #1 ~ = 0 #123 #1 ~ = 0 #125 #1 ~ = 0 #44 #1 #0
+
+;; f56: tok_is_quote(ch) -> '"' or '\''
+f56 i>i ~ = 0 #34 #1 ~ = 0 #39 #1 #0
+
+;; f57: tok_is_comment(ch) -> ';' or '#'
+f57 i>i ~ = 0 #59 #1 ~ = 0 #35 #1 #0
+
+;; f58: tok_classify(ch) -> returns token kind 0..7
+f58 i>i ~ = c50 0 #1 #0 ~ = c57 0 #1 #4 ~ = c56 0 #1 #3 ~ = c51 0 #1 #2 ~ = c52 0 #1 #1 ~ = c54 0 #1 #5 ~ = c55 0 #1 #6 #7
+
+;; f59: tok_color(kind) -> packed 0x00RRGGBB (VS Code Dark+ palette)
+f59 i>i ~ = 0 #1 #10275070 ~ = 0 #2 #11914920 ~ = 0 #3 #13537656 ~ = 0 #4 #6986069 ~ = 0 #5 #14013909 ~ = 0 #6 #16766720 #13948116

@@ -1,0 +1,35 @@
+;; DitEditor / src/cursor.dt
+;; Selection range and viewport scrolling state
+;; Selection layout at sel ptr: [0]=active_flag, [1]=anchor_pos, [2]=head_pos
+;; Viewport layout at vp ptr:   [0]=top_line, [1]=height, [2]=left_col, [3]=width
+;; Function IDs: f30..f39
+
+;; f30: sel_new() -> allocates selection struct
+f30 >i S L0 H#3 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 0
+
+;; f31: sel_set(sel, anchor, head) -> activates selection range
+f31 iii>i S [ 0 #1 S [ + 0 #1 1 S [ + 0 #2 2 #1
+
+;; f32: sel_clear(sel) -> clears selection
+f32 i>i S [ 0 #0 #0
+
+;; f33: sel_has(sel) -> 1 if active and anchor != head
+f33 i>i ~ = ] 0 #1 ~ = ] + 0 #1 ] + 0 #2 #0 #1 #0
+
+;; f34: sel_start(sel) -> min(anchor, head)
+f34 i>i S L1 ] + 0 #1 S L2 ] + 0 #2 ~ < 1 2 1 2
+
+;; f35: sel_end(sel) -> max(anchor, head)
+f35 i>i S L1 ] + 0 #1 S L2 ] + 0 #2 ~ > 1 2 1 2
+
+;; f36: sel_len(sel) -> length of active selection
+f36 i>i ~ = c33 0 #1 - c35 0 c34 0 #0
+
+;; f37: vp_new(height, width) -> allocates viewport struct
+f37 ii>i S L2 H#4 S [ 2 #0 S [ + 2 #1 0 S [ + 2 #2 #0 S [ + 2 #3 1 2
+
+;; f38: vp_scroll_to(vp, line) -> adjusts top_line so line is visible, returns new top_line
+f38 ii>i S L2 ] 0 S L3 ] + 0 #1 S L2 ~ < 1 2 1 2 S L4 - + 2 3 #1 S L2 ~ > 1 4 - + 1 #1 3 2 S [ 0 2 2
+
+;; f39: vp_is_visible(vp, line) -> 1 if top_line <= line < top_line + height
+f39 ii>i S L2 ] 0 S L3 + 2 ] + 0 #1 ~ < 1 2 #0 ~ < 1 3 #1 #0

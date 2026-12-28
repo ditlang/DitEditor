@@ -1,0 +1,29 @@
+;; DitEditor / src/search.dt
+;; Deterministic find, word boundary, and bracket matching
+;; Function IDs: f60..f67
+u src/buffer.dt
+u src/syntax.dt
+
+;; f60: search_char_fwd(buf, start, ch) -> index of ch >= start, or -1
+f60 iii>i S L3 c14 0 S L4 1 S L5 #-1 S W < 4 3 S L5 ~ = 5 #-1 ~ = c19 0 4 2 4 #-1 5 L4 + 4 #1 5
+
+;; f61: search_char_back(buf, start, ch) -> index of ch <= start, or -1
+f61 iii>i S L3 1 S L4 #-1 S W > 3 #-1 S L4 ~ = 4 #-1 ~ = c19 0 3 2 3 #-1 4 L3 - 3 #1 4
+
+;; f62: search_count_char(buf, ch) -> total occurrences of ch in buffer
+f62 ii>i S L2 c14 0 S L3 #0 S L4 #0 S W < 3 2 S L4 ~ = c19 0 3 1 + 4 #1 4 L3 + 3 #1 4
+
+;; f63: search_word_start(buf, pos) -> start of current/prev identifier word
+f63 ii>i S L2 1 S L3 #1 S W > 3 #0 S L3 ~ > 2 #0 ~ = c53 c19 0 - 2 #1 #1 #1 #0 #0 L2 ~ = 3 #1 - 2 #1 2 2
+
+;; f64: search_word_end(buf, pos) -> exclusive end of current identifier word
+f64 ii>i S L2 c14 0 S L3 1 S L4 #1 S W > 4 #0 S L4 ~ < 3 2 ~ = c53 c19 0 3 #1 #1 #0 #0 L3 ~ = 4 #1 + 3 #1 3 3
+
+;; f65: is_open_bracket(ch) -> 1 for ( [ {
+f65 i>i ~ = 0 #40 #1 ~ = 0 #91 #1 ~ = 0 #123 #1 #0
+
+;; f66: matching_bracket(ch) -> closing bracket for ( [ { or 0
+f66 i>i ~ = 0 #40 #41 ~ = 0 #91 #93 ~ = 0 #123 #125 #0
+
+;; f67: search_bracket_fwd(buf, pos) -> index of matching closing bracket, or -1
+f67 ii>i S L2 c19 0 1 S L3 c66 2 S L4 c14 0 S L5 + 1 #1 S L6 #1 S L7 #-1 S W < 5 4 S L6 ~ = 7 #-1 ~ = c19 0 5 2 + 6 #1 ~ = c19 0 5 3 - 6 #1 6 6 S L7 ~ = 7 #-1 ~ = 6 #0 5 #-1 7 L5 + 5 #1 7

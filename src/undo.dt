@@ -1,0 +1,37 @@
+;; DitEditor / src/undo.dt
+;; Deterministic undo/redo operation stack
+;; Layout at hist ptr:
+;;   [0] = cap (max entries)
+;;   [1] = count (total valid entries)
+;;   [2] = cursor (current undo head, 0..count)
+;;   For entry i (0..cap-1) at base = hist + 3 + i*3:
+;;     [base+0] = op (1=insert, 2=delete)
+;;     [base+1] = char code
+;;     [base+2] = logical buffer pos
+;; Function IDs: f40..f47
+u src/buffer.dt
+u src/lines.dt
+
+;; f40: hist_new(cap) -> allocates undo/redo history stack
+f40 i>i S L1 H + #3 * 0 #3 S [ 1 0 S [ + 1 #1 #0 S [ + 1 #2 #0 1
+
+;; f41: hist_count(hist) -> number of recorded entries
+f41 i>i ] + 0 #1
+
+;; f42: hist_cursor(hist) -> current undo head position
+f42 i>i ] + 0 #2
+
+;; f43: hist_can_undo(hist) -> 1 if cursor > 0
+f43 i>i ~ > ] + 0 #2 #0 #1 #0
+
+;; f44: hist_can_redo(hist) -> 1 if cursor < count
+f44 i>i ~ < ] + 0 #2 ] + 0 #1 #1 #0
+
+;; f45: hist_push(hist, op, ch, pos) -> records operation, truncating redo branch
+f45 iiii>i S L4 ] 0 S L5 ] + 0 #2 ~ < 5 4 S L6 + + 0 #3 * 5 #3 S [ 6 1 S [ + 6 #1 2 S [ + 6 #2 3 S [ + 0 #2 + 5 #1 S [ + 0 #1 + 5 #1 #1 #0
+
+;; f46: hist_undo(hist, buf) -> undoes last operation, returns 1 if applied
+f46 ii>i S L2 ] + 0 #2 ~ > 2 #0 S L3 - 2 #1 S L4 + + 0 #3 * 3 #3 S L5 ] 4 S L6 ] + 4 #1 S L7 ] + 4 #2 S [ + 0 #2 3 S ~ = 5 #1 S c26 1 + 7 #1 c16 1 S c26 1 7 c15 1 6 #1 #0
+
+;; f47: hist_redo(hist, buf) -> redoes next operation, returns 1 if applied
+f47 ii>i S L2 ] + 0 #2 S L3 ] + 0 #1 ~ < 2 3 S L4 + + 0 #3 * 2 #3 S L5 ] 4 S L6 ] + 4 #1 S L7 ] + 4 #2 S [ + 0 #2 + 2 #1 S ~ = 5 #1 S c26 1 7 c15 1 6 S c26 1 + 7 #1 c16 1 #1 #0

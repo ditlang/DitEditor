@@ -1,0 +1,32 @@
+;; DitEditor / src/render.dt
+;; Pure-Dit ANSI terminal renderer for DitEditor (zero C, zero ncurses)
+;; Function IDs: f90..f97
+u src/buffer.dt
+u src/lines.dt
+u src/syntax.dt
+u src/theme.dt
+u src/command.dt
+
+;; f90: emit_digits(n) -> prints non-negative integer via w
+f90 i>v@i ~ < 0 #10 w + #48 0 S c90 / 0 #10 w + #48 - 0 * / 0 #10 #10
+
+;; f91: ansi_fg_rgb(rgb) -> emits ESC[38;2;R;G;Bm
+f91 i>v@i S w #27 S P"[38;2;" S c90 / 0 #65536 S w #59 S c90 - / 0 #256 * / 0 #65536 #256 S w #59 S c90 - 0 * / 0 #256 #256 w #109
+
+;; f92: ansi_reset() -> emits ESC[0m
+f92 >v@i S w #27 P"[0m"
+
+;; f93: render_gutter_num(line_1based, gutter_color) -> prints "  1 | "
+f93 ii>v@i S c91 1 S ~ < 0 #10 P"  " ~ < 0 #100 P" " P"" S c90 0 S P" | " c92
+
+;; f94: render_status_bar(ed) -> VS Code-style bottom status bar
+f94 i>v@i S L1 ] 0 S L2 c24 1 S L3 c25 1 S w #27 S P"[48;2;0;122;204m" S w #27 S P"[38;2;255;255;255m" S P" DitEditor " S ~ = c81 0 #1 P"[+] " P"    " S ~ = c82 0 #0 P"Dark+  " P"Light+ " S P"| Ln " S c90 + 2 #1 S P", Col " S c90 + 3 #1 S P" | " S c90 c14 1 S P" B " S P"| Pure Dit " S c92 P"\n"
+
+;; f95: render_header() -> top tab bar
+f95 >v@i S w #27 S P"[48;2;37;37;38m" S w #27 S P"[38;2;255;255;255m" S P"  EXPLORER  |  demo.dt  " S c92 P"\n"
+
+;; f96: render_line_chars(buf, line_idx, cursor_pos, fg_default) -> renders one line with syntax colors & cursor
+f96 iiii>v@i S L4 c21 0 1 S L5 c22 0 1 S L6 c76 #0 S c93 + 1 #1 6 S W < 4 5 S L7 c19 0 4 S ~ = 4 2 S w #27 S P"[7m" S w 7 c92 S c91 c59 c58 7 S w 7 c92 L4 + 4 #1 S ~ = 5 2 S w #27 S P"[7m " c92 P"" P"\n"
+
+;; f97: render_buffer_ansi(ed) -> renders header, all lines, and status bar
+f97 i>v@i S L1 ] 0 S L2 c20 1 S L3 c12 1 S L4 #0 S c95 S W < 4 2 S c96 1 4 3 c71 c82 0 L4 + 4 #1 c94 0

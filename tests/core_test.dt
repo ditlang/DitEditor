@@ -1,0 +1,15 @@
+;; DitEditor / tests/core_test.dt
+;; Deterministic pure-Dit assertion suite covering all DitEditor core modules
+u src/buffer.dt
+u src/lines.dt
+u src/cursor.dt
+u src/undo.dt
+u src/syntax.dt
+u src/search.dt
+u src/theme.dt
+u src/command.dt
+
+;; f150: assert_eq(actual, expected) -> returns 1 if equal, prints FAIL and returns 0 otherwise
+f150 ii>i@i ~ = 0 1 #1 S P"FAIL\n" #0
+
+f0 >v@i S L0 #0 S L1 c10 #32 S L2 c40 #16 S L3 c30 S L4 c37 #10 #80 S L5 c80 1 2 3 4 S L0 + 0 c150 c11 1 #32 S L0 + 0 c150 c14 1 #0 S L0 + 0 c150 c15 1 #65 #1 S L0 + 0 c150 c15 1 #66 #1 S L0 + 0 c150 c15 1 #67 #1 S L0 + 0 c150 c14 1 #3 S L0 + 0 c150 c19 1 #0 #65 S L0 + 0 c150 c19 1 #1 #66 S L0 + 0 c150 c19 1 #2 #67 S L0 + 0 c150 c17 1 #1 S L0 + 0 c150 c12 1 #2 S L0 + 0 c150 c15 1 #10 #1 S L0 + 0 c150 c14 1 #4 S L0 + 0 c150 c20 1 #2 S L0 + 0 c150 c21 1 #0 #0 S L0 + 0 c150 c21 1 #1 #3 S L0 + 0 c150 c22 1 #0 #2 S L0 + 0 c150 c23 1 #0 #2 S L0 + 0 c150 c23 1 #1 #1 S L0 + 0 c150 c24 1 #1 S L0 + 0 c150 c25 1 #0 S L0 + 0 c150 c16 1 #1 S L0 + 0 c150 c14 1 #3 S L0 + 0 c150 c18 1 #1 S L0 + 0 c150 c12 1 #3 S L0 + 0 c150 c33 3 #0 S L0 + 0 c150 c31 3 #1 #3 #1 S L0 + 0 c150 c33 3 #1 S L0 + 0 c150 c34 3 #1 S L0 + 0 c150 c35 3 #3 S L0 + 0 c150 c36 3 #2 S L0 + 0 c150 c32 3 #0 S L0 + 0 c150 c33 3 #0 S L0 + 0 c150 c39 4 #5 #1 S L0 + 0 c150 c39 4 #12 #0 S L0 + 0 c150 c38 4 #15 #6 S L0 + 0 c150 c39 4 #15 #1 S L0 + 0 c150 c45 2 #1 #88 #0 #1 S L0 + 0 c150 c43 2 #1 S L0 + 0 c150 c44 2 #0 S L0 + 0 c150 c50 #32 #1 S L0 + 0 c150 c51 #53 #1 S L0 + 0 c150 c52 #65 #1 S L0 + 0 c150 c52 #97 #1 S L0 + 0 c150 c52 #95 #1 S L0 + 0 c150 c52 #53 #0 S L0 + 0 c150 c54 #43 #1 S L0 + 0 c150 c55 #40 #1 S L0 + 0 c150 c56 #34 #1 S L0 + 0 c150 c57 #59 #1 S L0 + 0 c150 c58 #59 #4 S L0 + 0 c150 c58 #50 #2 S L0 + 0 c150 c58 #65 #1 S L0 + 0 c150 c60 1 #0 #67 #2 S L0 + 0 c150 c61 1 #2 #65 #0 S L0 + 0 c150 c62 1 #66 #1 S L0 + 0 c150 c65 #40 #1 S L0 + 0 c150 c66 #40 #41 S L0 + 0 c150 c70 #0 #1973790 S L0 + 0 c150 c70 #1 #16777215 S L0 + 0 c150 c77 #30 #30 #30 #1973790 S L0 + 0 c150 c81 5 #0 S L0 + 0 c150 c87 5 #1 #90 #1 S L0 + 0 c150 c81 5 #1 S L0 + 0 c150 c87 5 #8 #0 #1 S L0 + 0 c150 c82 5 #1 S L0 + 0 c150 c87 5 #7 #0 #1 S L0 + 0 c150 c81 5 #0 ~ = 0 #68 P"ok: 68/68 DitEditor assertions passed\n" P"FAIL\n"
