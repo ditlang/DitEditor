@@ -68,6 +68,9 @@ extern int32_t dit_f190(int32_t maxLines);
 extern int32_t dit_f191(int32_t fold, int32_t line);
 extern int32_t dit_f192(int32_t fold, int32_t line);
 extern int32_t dit_f193(int32_t ch0, int32_t ch1);
+extern int32_t dit_f194(int32_t ch);
+extern int32_t dit_f195(int32_t ch);
+extern int32_t dit_f196(int32_t depth);
 
 static NSColor *colorFromRGB(int32_t rgb) {
     return [NSColor colorWithCalibratedRed:((rgb >> 16) & 0xFF) / 255.0
@@ -140,6 +143,12 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 
 // Native .dylib micro-plugins
 @property (nonatomic, strong) NSMutableArray<NSString *> *plugins;
+
+// Workspace Trust & Local History
+@property (nonatomic, assign) BOOL workspaceTrusted;
+@property (nonatomic, strong) NSMutableArray<NSString *> *historyEntries;
+@property (nonatomic, copy) NSString *lastTestStatus;
+@property (nonatomic, assign) NSInteger stickyScrollTargetLine;
 
 // Workspace search state
 @property (nonatomic, assign) BOOL wsSearchFocused;
@@ -259,6 +268,10 @@ static const CGFloat kLineH     = 20.0;
         _autoIndent = YES;
         _zenMode = NO;
         _profileName = @"default";
+        _workspaceTrusted = YES;
+        _historyEntries = [NSMutableArray array];
+        _lastTestStatus = @"";
+        _stickyScrollTargetLine = -1;
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -365,6 +378,11 @@ static const CGFloat kLineH     = 20.0;
 }
 
 - (void)runPluginNamed:(NSString *)name {
+    if (!self.workspaceTrusted) {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = @"Blocked: Workspace is in Restricted Mode. Click 'Restricted' in status bar to trust.\n";
+        [self setNeedsDisplay:YES]; return;
+    }
     NSString *full = [[self.workspaceDir stringByAppendingPathComponent:@"plugins"] stringByAppendingPathComponent:name];
     void *h = dlopen(full.UTF8String, RTLD_NOW);
     if (!h) {
@@ -556,6 +574,71 @@ static const CGFloat kLineH     = 20.0;
     }
 }
 
+- (void)saveLocalHistorySnapshot:(DitTab *)tab content:(NSString *)text {
+    if (!tab || !tab.title) return;
+    NSString *hdir = [self.workspaceDir stringByAppendingPathComponent:@".diteditor-history"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:hdir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSDateFormatter *df = [NSDateFormatter new];
+    df.dateFormat = @"HHmmss";
+    NSString *snapName = [NSString stringWithFormat:@"%@_%@.bak", tab.title, [df stringFromDate:[NSDate date]]];
+    NSString *snapPath = [hdir stringByAppendingPathComponent:snapName];
+    [text writeToFile:snapPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [self.historyEntries insertObject:snapName atIndex:0];
+    if (self.historyEntries.count > 12) [self.historyEntries removeLastObject];
+}
+
+- (void)runDitTests {
+    self.panelOpen = YES;
+    self.panelTab = 2;
+    NSString *ditBin = @"/Users/akivaron/.gemini/antigravity-cli/brain/009b5024-7a21-4ca1-b586-7f5468c2a2b3/scratch/Dit/dit";
+    NSString *cmd = [NSString stringWithFormat:@"if command -v dit >/dev/null 2>&1; then dit run tests/core_test.dt; elif [ -x ../Dit/dit ]; then ../Dit/dit run tests/core_test.dt; else \"%@\" run tests/core_test.dt; fi", ditBin];
+    NSString *out = runShell(cmd, self.workspaceDir);
+    self.lastTestStatus = [out containsString:@"ok: 114/114"] ? @"PASS 114/114" : ([out containsString:@"FAIL"] ? @"FAIL" : @"DONE");
+    self.terminalOutput = [NSString stringWithFormat:@"$ dit run tests/core_test.dt\n%@", out];
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)tryExpandSnippet:(DitTab *)tab {
+    int32_t pos = dit_f12(tab.buf);
+    int32_t s = pos;
+    while (s > 0 && isalpha(dit_f19(tab.buf, s - 1))) s--;
+    if (s == pos) return NO;
+    NSString *all = [self bufferText:tab.buf];
+    if (pos > (int32_t)all.length) return NO;
+    NSString *tok = [all substringWithRange:NSMakeRange(s, pos - s)];
+    NSDictionary<NSString *, NSString *> *snips = @{
+        @"fn": @"f10 i>i + 0 #1",
+        @"wh": @"S L0 #0 S W < 0 #10 L0 + 0 #1",
+        @"if": @"~ = 0 #0 #1 #0",
+        @"main": @"f0 >v@i P\"Hello, Dit!\\n\""
+    };
+    NSString *exp = snips[tok];
+    if (!exp) return NO;
+    for (int32_t i = 0; i < (int32_t)tok.length; i++) dit_f87(tab.ed, 2, 0);
+    NSData *utf8 = [exp dataUsingEncoding:NSUTF8StringEncoding];
+    const uint8_t *bytes = utf8.bytes;
+    for (NSUInteger i = 0; i < utf8.length; i++) dit_f87(tab.ed, 1, (int32_t)bytes[i]);
+    self.terminalOutput = [NSString stringWithFormat:@"Snippet '%@' expanded!\n", tok];
+    return YES;
+}
+
+- (NSArray<NSDictionary *> *)extractOutlineForTab:(DitTab *)tab {
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    if (!tab) return items;
+    int32_t total = dit_f20(tab.buf);
+    for (int32_t li = 0; li < total && items.count < 14; li++) {
+        int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
+        if (le > ls && dit_f19(tab.buf, ls) == 'f' && isdigit(dit_f19(tab.buf, ls + 1))) {
+            NSMutableString *sig = [NSMutableString string];
+            for (int32_t p = ls; p < le && sig.length < 18 && dit_f19(tab.buf, p) != ' '; p++) {
+                [sig appendFormat:@"%c", (char)dit_f19(tab.buf, p)];
+            }
+            [items addObject:@{@"name": sig, @"line": @(li + 1)}];
+        }
+    }
+    return items;
+}
+
 - (void)saveActiveFile {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -570,7 +653,8 @@ static const CGFloat kLineH     = 20.0;
     NSString *text = [self bufferText:tab.buf];
     if ([text writeToFile:tab.path atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
         dit_f87(tab.ed, 7, 0);
-        self.terminalOutput = [NSString stringWithFormat:@"Saved: %@ (%d bytes)\n", tab.title, dit_f14(tab.buf)];
+        [self saveLocalHistorySnapshot:tab content:text];
+        self.terminalOutput = [NSString stringWithFormat:@"Saved: %@ (%d bytes) + Local History snapshot\n", tab.title, dit_f14(tab.buf)];
         [self loadSettings];
         [self refreshGitStatus];
         [self refreshGitDiffForTab:tab];
@@ -919,7 +1003,9 @@ static const CGFloat kLineH     = 20.0;
             else dit_f87(tab.ed, 1, 10);
             dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 48:
-            for (NSInteger i = 0; i < self.tabSize; i++) dit_f87(tab.ed, 1, 32);
+            if (![self tryExpandSnippet:tab]) {
+                for (NSInteger i = 0; i < self.tabSize; i++) dit_f87(tab.ed, 1, 32);
+            }
             dit_f32(tab.sel); break;
         case 115: dit_f87(tab.ed, 10, 0); dit_f32(tab.sel); break;
         case 119: dit_f87(tab.ed, 11, 0); dit_f32(tab.sel); break;
@@ -1008,9 +1094,19 @@ static const CGFloat kLineH     = 20.0;
                 else if (p.x >= kActivityW + 194) [self openFolderDialog];
                 return;
             }
-            NSInteger idx = (NSInteger)((p.y - 34) / 22.0);
-            if (idx >= 0 && idx < (NSInteger)self.explorerFiles.count) {
-                [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
+            CGFloat fileListMaxY = MAX(180, (H - kStatusH) * 0.54);
+            if (p.y < fileListMaxY) {
+                NSInteger idx = (NSInteger)((p.y - 34) / 22.0);
+                if (idx >= 0 && idx < (NSInteger)self.explorerFiles.count) {
+                    [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
+                }
+            } else {
+                CGFloat oy = fileListMaxY + 24;
+                NSInteger sidx = (NSInteger)((p.y - oy) / 17.0);
+                NSArray<NSDictionary *> *syms = [self extractOutlineForTab:tab];
+                if (sidx >= 0 && sidx < (NSInteger)syms.count) {
+                    [self jumpToLine:[syms[sidx][@"line"] integerValue]];
+                }
             }
         } else if (self.sidebarMode == 1) {
             if (p.y < 62) { self.wsSearchFocused = YES; [self setNeedsDisplay:YES]; return; }
@@ -1051,13 +1147,27 @@ static const CGFloat kLineH     = 20.0;
         return;
     }
 
+    // Status bar Workspace Trust badge click
+    if (!self.zenMode && p.y >= H - kStatusH && p.x >= 280 && p.x <= 410) {
+        self.workspaceTrusted = !self.workspaceTrusted;
+        self.terminalOutput = self.workspaceTrusted ? @"Workspace marked TRUSTED (plugins & tasks enabled).\n" : @"Workspace in RESTRICTED MODE (plugins blocked).\n";
+        [self setNeedsDisplay:YES]; return;
+    }
+
+    // Sticky Scroll header click -> jump back to function/section
+    if (!self.zenMode && self.scrollLine > 0 && self.stickyScrollTargetLine >= 0 && p.x >= edX && p.x < W - kMinimapW && p.y >= kTabH + kCrumbH && p.y <= kTabH + kCrumbH + 22) {
+        [self jumpToLine:self.stickyScrollTargetLine + 1];
+        return;
+    }
+
     // Bottom panel tab clicks
     if (self.panelOpen && p.x >= edX && p.y >= H - bottomH && p.y < H - bottomH + 28) {
         CGFloat lx = p.x - edX;
         if (lx < 96) self.panelTab = 0;
         else if (lx < 190) self.panelTab = 1;
         else if (lx < 280) self.panelTab = 2;
-        else if (lx > W - edX - 185 && lx < W - edX - 95) [self runTerminalCommandPrompt];
+        else if (lx > W - edX - 265 && lx < W - edX - 185) [self runDitTests];
+        else if (lx >= W - edX - 185 && lx < W - edX - 95) [self runTerminalCommandPrompt];
         else if (lx >= W - edX - 95) [self runDitCheck];
         [self setNeedsDisplay:YES]; return;
     }
@@ -1154,6 +1264,7 @@ static const CGFloat kLineH     = 20.0;
 
         int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
         BOOL inComment = NO, inString = NO;
+        int32_t brDepth = 0;
         CGFloat cx = px + kGutterW + 8;
         for (int32_t p = ls; p < le; p++) {
             if (cx > px + pw - 8) break;
@@ -1170,7 +1281,19 @@ static const CGFloat kLineH     = 20.0;
             int32_t ch = dit_f19(tab.buf, p);
             if (ch < 0) break;
             if (!inString && (ch == ';' || ch == '#')) inComment = YES;
-            NSColor *cc = inComment ? colorFromRGB(dit_f59(4)) : inString ? colorFromRGB(dit_f59(3)) : (mode == 0 ? colorFromRGB(dit_f59(dit_f58(ch))) : fgColor);
+            NSColor *cc;
+            if (inComment) {
+                cc = colorFromRGB(dit_f59(4));
+            } else if (inString) {
+                cc = colorFromRGB(dit_f59(3));
+            } else if (dit_f194(ch)) {
+                cc = colorFromRGB(dit_f196(brDepth++));
+            } else if (dit_f195(ch)) {
+                if (brDepth > 0) brDepth--;
+                cc = colorFromRGB(dit_f196(brDepth));
+            } else {
+                cc = (mode == 0) ? colorFromRGB(dit_f59(dit_f58(ch))) : fgColor;
+            }
             if (inString && ch == '"') inString = NO;
             else if (!inComment && ch == '"') inString = YES;
             [[NSString stringWithFormat:@"%c", (char)ch] drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: cc}];
@@ -1249,12 +1372,33 @@ static const CGFloat kLineH     = 20.0;
             [@"EXPLORER" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
             [@"+  ✎  ⌫  ⌂" drawAtPoint:NSMakePoint(kActivityW + 122, 8) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5], NSForegroundColorAttributeName: fgColor}];
             CGFloat fy = 34;
+            CGFloat fileListMaxY = MAX(180, (H - kStatusH) * 0.54);
             for (NSString *rel in self.explorerFiles) {
-                if (fy > H - kStatusH - 22) break;
+                if (fy > fileListMaxY - 22) break;
                 BOOL act = tab.path && [tab.path hasSuffix:rel];
                 if (act) { [activeLineBg setFill]; NSRectFill(NSMakeRect(kActivityW, fy, kSidebarW - 1, 22)); }
                 [rel drawAtPoint:NSMakePoint(kActivityW + 12, fy + 3) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
                 fy += 22;
+            }
+            // Outline View (symbols f<id>)
+            CGFloat oy = fileListMaxY + 6;
+            [borderColor setFill]; NSRectFill(NSMakeRect(kActivityW, oy - 4, kSidebarW - 1, 1));
+            [@"OUTLINE" drawAtPoint:NSMakePoint(kActivityW + 12, oy) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            oy += 18;
+            NSArray<NSDictionary *> *syms = [self extractOutlineForTab:tab];
+            for (NSDictionary *sym in syms) {
+                if (oy > H - kStatusH - 86) break;
+                [[NSString stringWithFormat:@"ƒ %@ :%@", sym[@"name"], sym[@"line"]] drawAtPoint:NSMakePoint(kActivityW + 12, oy) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+                oy += 17;
+            }
+            // Local History / Timeline
+            CGFloat hy = MAX(oy + 8, H - kStatusH - 76);
+            [borderColor setFill]; NSRectFill(NSMakeRect(kActivityW, hy - 4, kSidebarW - 1, 1));
+            [[NSString stringWithFormat:@"TIMELINE (%lu)", (unsigned long)self.historyEntries.count] drawAtPoint:NSMakePoint(kActivityW + 12, hy) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            hy += 18;
+            for (NSInteger hi = 0; hi < MIN(3, (NSInteger)self.historyEntries.count); hi++) {
+                [self.historyEntries[hi] drawAtPoint:NSMakePoint(kActivityW + 12, hy) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: gutterFg}];
+                hy += 16;
             }
         } else if (self.sidebarMode == 1) {
             [@"SEARCH" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
@@ -1337,6 +1481,40 @@ static const CGFloat kLineH     = 20.0;
         [self drawEditorPane:tab x:edX y:edTop w:totalEdW h:edH isPrimary:YES mode:mode];
     }
 
+    // Sticky Scroll header (when scrolled down)
+    self.stickyScrollTargetLine = -1;
+    if (!self.zenMode && self.scrollLine > 0) {
+        for (int32_t li = (int32_t)self.scrollLine; li >= 0; li--) {
+            int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
+            if (le > ls && dit_f19(tab.buf, ls) == 'f' && isdigit(dit_f19(tab.buf, ls + 1))) {
+                self.stickyScrollTargetLine = li;
+                NSMutableString *hdr = [NSMutableString string];
+                for (int32_t p = ls; p < le && hdr.length < 72; p++) [hdr appendFormat:@"%c", (char)dit_f19(tab.buf, p)];
+                [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH, totalEdW, 20));
+                [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH + 19, totalEdW, 1));
+                [hdr drawAtPoint:NSMakePoint(edX + kGutterW + 8, kTabH + kCrumbH + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+                break;
+            }
+        }
+    }
+
+    // Sticky Scroll header (when scrolled down)
+    self.stickyScrollTargetLine = -1;
+    if (!self.zenMode && self.scrollLine > 0) {
+        for (int32_t li = (int32_t)self.scrollLine; li >= 0; li--) {
+            int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
+            if (le > ls && dit_f19(tab.buf, ls) == 'f' && isdigit(dit_f19(tab.buf, ls + 1))) {
+                self.stickyScrollTargetLine = li;
+                NSMutableString *hdr = [NSMutableString string];
+                for (int32_t p = ls; p < le && hdr.length < 72; p++) [hdr appendFormat:@"%c", (char)dit_f19(tab.buf, p)];
+                [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH, totalEdW, 20));
+                [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH + 19, totalEdW, 1));
+                [hdr drawAtPoint:NSMakePoint(edX + kGutterW + 8, kTabH + kCrumbH + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+                break;
+            }
+        }
+    }
+
     // Minimap
     if (!self.zenMode && self.showMinimap) {
     [bgColor setFill]; NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, kMinimapW, H - bottomH - kTabH - kCrumbH));
@@ -1383,6 +1561,7 @@ static const CGFloat kLineH     = 20.0;
             ptx += 92;
         }
         [@">_ Run Cmd" drawAtPoint:NSMakePoint(W - 180, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+        [@"✓ Tests" drawAtPoint:NSMakePoint(W - 255, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xB5CEA8)}];
         [@"▶ Run Check" drawAtPoint:NSMakePoint(W - 92, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
 
         NSString *bodyText = self.terminalOutput;
@@ -1449,7 +1628,7 @@ static const CGFloat kLineH     = 20.0;
     int32_t errs = dit_f124(tab.buf);
     int32_t bytes = dit_f14(tab.buf);
     NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium], NSForegroundColorAttributeName: [NSColor whiteColor]};
-    NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.splitEnabled ? @"  |  Split" : @""];
+    NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d  |  %@%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.workspaceTrusted ? @"🛡 Trusted" : @"⚠ Restricted", self.splitEnabled ? @"  |  Split" : @""];
     [leftStatus drawAtPoint:NSMakePoint(8, H - kStatusH + 4) withAttributes:stAttrs];
     NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];

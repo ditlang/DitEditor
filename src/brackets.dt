@@ -1,0 +1,12 @@
+;; DitEditor / src/brackets.dt
+;; Deterministic bracket pair colorization (gold -> orchid -> blue)
+;; Function IDs: f194..f196
+
+;; f194: br_is_open(ch) -> 1 for ( [ {
+f194 i>i ~ = 0 #40 #1 ~ = 0 #91 #1 ~ = 0 #123 #1 #0
+
+;; f195: br_is_close(ch) -> 1 for ) ] }
+f195 i>i ~ = 0 #41 #1 ~ = 0 #93 #1 ~ = 0 #125 #1 #0
+
+;; f196: br_depth_color(depth) -> packed 0x00RRGGBB (VS Code default 3-color cycle)
+f196 i>i S L1 - 0 * / 0 #3 #3 ~ = 1 #0 #16766720 ~ = 1 #1 #14315734 #1548287
