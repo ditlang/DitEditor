@@ -79,6 +79,148 @@ static NSColor *colorFromRGB(int32_t rgb) {
                                      alpha:1.0];
 }
 
+// Crisp CoreGraphics / NSBezierPath vector icons (zero blurry Unicode glyphs)
+static void drawRoundedBox(NSRect r, CGFloat rad, NSColor *fill, NSColor *stroke) {
+    NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:r xRadius:rad yRadius:rad];
+    if (fill) { [fill setFill]; [p fill]; }
+    if (stroke) { [stroke setStroke]; p.lineWidth = 1.0; [p stroke]; }
+}
+
+static NSColor *fileBadgeColor(NSString *name) {
+    if ([name hasSuffix:@".dt"]) return colorFromRGB(0x4FC1FF);
+    if ([name hasSuffix:@".m"])  return colorFromRGB(0xC586C0);
+    if ([name hasSuffix:@".md"]) return colorFromRGB(0xDCDCAA);
+    if ([name hasSuffix:@".json"]) return colorFromRGB(0xB5CEA8);
+    return colorFromRGB(0x888888);
+}
+
+static void drawIconFiles(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *back = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(o.x + 5, o.y + 1, 11, 14) xRadius:1.5 yRadius:1.5];
+    back.lineWidth = 1.4; [back stroke];
+    [colorFromRGB(0x2B2B2D) setFill];
+    NSRectFill(NSMakeRect(o.x + 2, o.y + 4, 11, 14));
+    NSBezierPath *front = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(o.x + 2, o.y + 4, 11, 14) xRadius:1.5 yRadius:1.5];
+    front.lineWidth = 1.4; [front stroke];
+}
+
+static void drawIconSearch(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(o.x + 2, o.y + 2, 11, 11)];
+    ring.lineWidth = 1.6; [ring stroke];
+    NSBezierPath *h = [NSBezierPath bezierPath];
+    [h moveToPoint:NSMakePoint(o.x + 11.5, o.y + 11.5)];
+    [h lineToPoint:NSMakePoint(o.x + 16.5, o.y + 16.5)];
+    h.lineWidth = 1.8; h.lineCapStyle = NSLineCapStyleRound; [h stroke];
+}
+
+static void drawIconGit(NSPoint o, NSColor *c) {
+    [c setStroke]; [c setFill];
+    NSBezierPath *l1 = [NSBezierPath bezierPath];
+    [l1 moveToPoint:NSMakePoint(o.x + 5, o.y + 5)]; [l1 lineToPoint:NSMakePoint(o.x + 5, o.y + 14)];
+    [l1 moveToPoint:NSMakePoint(o.x + 5, o.y + 10)]; [l1 curveToPoint:NSMakePoint(o.x + 13, o.y + 6) controlPoint1:NSMakePoint(o.x + 9, o.y + 10) controlPoint2:NSMakePoint(o.x + 13, o.y + 9)];
+    l1.lineWidth = 1.5; [l1 stroke];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(o.x + 2.5, o.y + 2.5, 5, 5)] fill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(o.x + 2.5, o.y + 12.5, 5, 5)] fill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(o.x + 10.5, o.y + 3.5, 5, 5)] fill];
+}
+
+static void drawIconExtensions(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSRect rects[4] = {
+        NSMakeRect(o.x + 2, o.y + 9, 6, 6),
+        NSMakeRect(o.x + 10, o.y + 9, 6, 6),
+        NSMakeRect(o.x + 2, o.y + 1.5, 6, 6),
+        NSMakeRect(o.x + 11, o.y + 1, 6, 6)
+    };
+    for (int i = 0; i < 4; i++) {
+        NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:rects[i] xRadius:1 yRadius:1];
+        bp.lineWidth = 1.4; [bp stroke];
+    }
+}
+
+static void drawIconBolt(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 10.5, o.y + 1.5)];
+    [p lineToPoint:NSMakePoint(o.x + 3.5, o.y + 10)];
+    [p lineToPoint:NSMakePoint(o.x + 9, o.y + 10)];
+    [p lineToPoint:NSMakePoint(o.x + 7.5, o.y + 17)];
+    [p lineToPoint:NSMakePoint(o.x + 14.5, o.y + 8)];
+    [p lineToPoint:NSMakePoint(o.x + 9, o.y + 8)];
+    [p closePath];
+    p.lineWidth = 1.3; p.lineJoinStyle = NSLineJoinStyleRound; [p stroke];
+}
+
+static void drawIconPalette(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 3, o.y + 4.5)];
+    [p lineToPoint:NSMakePoint(o.x + 8, o.y + 9)];
+    [p lineToPoint:NSMakePoint(o.x + 3, o.y + 13.5)];
+    [p moveToPoint:NSMakePoint(o.x + 9.5, o.y + 13.5)];
+    [p lineToPoint:NSMakePoint(o.x + 15.5, o.y + 13.5)];
+    p.lineWidth = 1.6; p.lineCapStyle = NSLineCapStyleRound; p.lineJoinStyle = NSLineJoinStyleRound; [p stroke];
+}
+
+static void drawIconTheme(NSPoint o, NSColor *c) {
+    [c setStroke]; [c setFill];
+    NSBezierPath *circ = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(o.x + 2, o.y + 2, 14, 14)];
+    circ.lineWidth = 1.5; [circ stroke];
+    NSBezierPath *half = [NSBezierPath bezierPath];
+    [half moveToPoint:NSMakePoint(o.x + 9, o.y + 2)];
+    [half appendBezierPathWithArcWithCenter:NSMakePoint(o.x + 9, o.y + 9) radius:7 startAngle:90 endAngle:270 clockwise:NO];
+    [half closePath];
+    [half fill];
+}
+
+static void drawIconPlay(NSPoint o, NSColor *c) {
+    [c setFill];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 4, o.y + 2.5)];
+    [p lineToPoint:NSMakePoint(o.x + 15, o.y + 9)];
+    [p lineToPoint:NSMakePoint(o.x + 4, o.y + 15.5)];
+    [p closePath];
+    [p fill];
+}
+
+static void drawIconPlus(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 6, o.y + 1)]; [p lineToPoint:NSMakePoint(o.x + 6, o.y + 11)];
+    [p moveToPoint:NSMakePoint(o.x + 1, o.y + 6)]; [p lineToPoint:NSMakePoint(o.x + 11, o.y + 6)];
+    p.lineWidth = 1.5; p.lineCapStyle = NSLineCapStyleRound; [p stroke];
+}
+
+static void drawIconFolder(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 1, o.y + 3)]; [p lineToPoint:NSMakePoint(o.x + 5, o.y + 3)];
+    [p lineToPoint:NSMakePoint(o.x + 6.5, o.y + 5)]; [p lineToPoint:NSMakePoint(o.x + 12, o.y + 5)];
+    [p lineToPoint:NSMakePoint(o.x + 12, o.y + 11)]; [p lineToPoint:NSMakePoint(o.x + 1, o.y + 11)];
+    [p closePath]; p.lineWidth = 1.3; p.lineJoinStyle = NSLineJoinStyleRound; [p stroke];
+}
+
+static void drawIconTrash(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 1.5, o.y + 3)]; [p lineToPoint:NSMakePoint(o.x + 10.5, o.y + 3)];
+    [p moveToPoint:NSMakePoint(o.x + 3, o.y + 3)]; [p lineToPoint:NSMakePoint(o.x + 3.5, o.y + 11)];
+    [p lineToPoint:NSMakePoint(o.x + 8.5, o.y + 11)]; [p lineToPoint:NSMakePoint(o.x + 9, o.y + 3)];
+    [p moveToPoint:NSMakePoint(o.x + 4.5, o.y + 1.5)]; [p lineToPoint:NSMakePoint(o.x + 7.5, o.y + 1.5)];
+    p.lineWidth = 1.3; p.lineCapStyle = NSLineCapStyleRound; [p stroke];
+}
+
+static void drawIconPencil(NSPoint o, NSColor *c) {
+    [c setStroke];
+    NSBezierPath *p = [NSBezierPath bezierPath];
+    [p moveToPoint:NSMakePoint(o.x + 2, o.y + 10.5)];
+    [p lineToPoint:NSMakePoint(o.x + 9.5, o.y + 2.5)];
+    [p lineToPoint:NSMakePoint(o.x + 11.5, o.y + 4.5)];
+    [p lineToPoint:NSMakePoint(o.x + 4, o.y + 12)];
+    [p closePath]; p.lineWidth = 1.2; p.lineJoinStyle = NSLineJoinStyleRound; [p stroke];
+}
+
 static NSString *runShell(NSString *cmd, NSString *cwd) {
     NSTask *task = [NSTask new];
     task.launchPath = @"/bin/sh";
@@ -181,23 +323,39 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 // Go to Line overlay (Ctrl+G)
 @property (nonatomic, assign) BOOL gotoLineVisible;
 @property (nonatomic, strong) NSMutableString *gotoLineQuery;
+@property (nonatomic, assign) NSPoint hoverPoint;
 @end
 
-static const CGFloat kActivityW = 46.0;
-static const CGFloat kSidebarW  = 226.0;
-static const CGFloat kMinimapW  = 84.0;
-static const CGFloat kTabW      = 148.0;
-static const CGFloat kTabH      = 34.0;
-static const CGFloat kCrumbH    = 24.0;
-static const CGFloat kPanelH    = 155.0;
-static const CGFloat kStatusH   = 24.0;
-static const CGFloat kGutterW   = 50.0;
-static const CGFloat kLineH     = 20.0;
+static const CGFloat kActivityW = 52.0;
+static const CGFloat kSidebarW  = 242.0;
+static const CGFloat kMinimapW  = 86.0;
+static const CGFloat kTabW      = 158.0;
+static const CGFloat kTabH      = 38.0;
+static const CGFloat kCrumbH    = 28.0;
+static const CGFloat kPanelH    = 160.0;
+static const CGFloat kStatusH   = 26.0;
+static const CGFloat kGutterW   = 54.0;
+static const CGFloat kLineH     = 21.0;
 
 @implementation DitEditorView
 
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *ta in [self.trackingAreas copy]) [self removeTrackingArea:ta];
+    NSTrackingArea *area = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                                        options:(NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect)
+                                                          owner:self
+                                                       userInfo:nil];
+    [self addTrackingArea:area];
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    self.hoverPoint = [self convertPoint:event.locationInWindow fromView:nil];
+    [self setNeedsDisplay:YES];
+}
 
 - (DitTab *)activeTab {
     if (self.tabs.count == 0) return nil;
@@ -1087,16 +1245,16 @@ static const CGFloat kLineH     = 20.0;
     // Sidebar interactions
     if (sidebarOpen && p.x < edX && p.y < H - kStatusH) {
         if (self.sidebarMode == 0) {
-            if (p.y < 32) {
-                if (p.x > kActivityW + 115 && p.x < kActivityW + 142) [self createNewFilePrompt];
-                else if (p.x >= kActivityW + 142 && p.x < kActivityW + 168) [self renameActiveFilePrompt];
-                else if (p.x >= kActivityW + 168 && p.x < kActivityW + 194) [self deleteActiveFilePrompt];
-                else if (p.x >= kActivityW + 194) [self openFolderDialog];
+            if (p.y < 34) {
+                if (p.x >= kActivityW + 122 && p.x < kActivityW + 148) [self createNewFilePrompt];
+                else if (p.x >= kActivityW + 148 && p.x < kActivityW + 174) [self renameActiveFilePrompt];
+                else if (p.x >= kActivityW + 174 && p.x < kActivityW + 200) [self deleteActiveFilePrompt];
+                else if (p.x >= kActivityW + 200) [self openFolderDialog];
                 return;
             }
             CGFloat fileListMaxY = MAX(180, (H - kStatusH) * 0.54);
             if (p.y < fileListMaxY) {
-                NSInteger idx = (NSInteger)((p.y - 34) / 22.0);
+                NSInteger idx = (NSInteger)((p.y - 36) / 23.0);
                 if (idx >= 0 && idx < (NSInteger)self.explorerFiles.count) {
                     [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
                 }
@@ -1345,22 +1503,37 @@ static const CGFloat kLineH     = 20.0;
 
     [bgColor setFill]; NSRectFill(self.bounds);
 
-    // Activity Bar
+    // Activity Bar (crisp vector icons + hover & active pill)
     if (!self.zenMode) {
-    [activityBg setFill]; NSRectFill(NSMakeRect(0, 0, kActivityW, H - kStatusH));
-    if (sidebarOpen) {
-        CGFloat ay = 14 + self.sidebarMode * 46;
-        [accentColor setFill]; NSRectFill(NSMakeRect(0, ay, 2.5, 32));
-    }
-    NSDictionary *ic = @{NSFontAttributeName: [NSFont systemFontOfSize:15.5], NSForegroundColorAttributeName: [NSColor colorWithWhite:0.86 alpha:1.0]};
-    [@"▤" drawAtPoint:NSMakePoint(14, 20)  withAttributes:ic]; // Explorer
-    [@"⌕" drawAtPoint:NSMakePoint(14, 66)  withAttributes:ic]; // Search
-    [@"⎇" drawAtPoint:NSMakePoint(15, 112) withAttributes:ic]; // Git
-    [@"⊞" drawAtPoint:NSMakePoint(14, 158) withAttributes:ic]; // Extensions & MCP
-    [@"⚡" drawAtPoint:NSMakePoint(13, 204) withAttributes:ic]; // Quick Open
-    [@"⌘" drawAtPoint:NSMakePoint(14, 250) withAttributes:ic]; // Palette
-    [@"◐" drawAtPoint:NSMakePoint(14, 296) withAttributes:ic]; // Theme
-    [@"▶" drawAtPoint:NSMakePoint(15, 342) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.5], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+        [activityBg setFill];
+        NSRectFill(NSMakeRect(0, 0, kActivityW, H - kStatusH));
+        [borderColor setFill];
+        NSRectFill(NSMakeRect(kActivityW - 1, 0, 1, H - kStatusH));
+
+        NSColor *icDim = [NSColor colorWithWhite:0.62 alpha:1.0];
+        NSColor *icBright = [NSColor colorWithWhite:0.96 alpha:1.0];
+        CGFloat ys[8] = {14, 60, 106, 152, 198, 244, 290, 336};
+        for (int i = 0; i < 8; i++) {
+            NSRect box = NSMakeRect(6, ys[i], kActivityW - 12, 38);
+            BOOL hovered = NSPointInRect(self.hoverPoint, box);
+            BOOL active = (sidebarOpen && i < 4 && self.sidebarMode == i);
+            if (active || hovered) {
+                NSColor *bg = active ? colorFromRGB(0x37373D) : colorFromRGB(0x323234);
+                drawRoundedBox(box, 8, bg, nil);
+            }
+            if (active) {
+                [accentColor setFill];
+                drawRoundedBox(NSMakeRect(0, ys[i] + 7, 3, 24), 1.5, accentColor, nil);
+            }
+        }
+        drawIconFiles(NSMakePoint(17, 24), (sidebarOpen && self.sidebarMode == 0) ? icBright : icDim);
+        drawIconSearch(NSMakePoint(17, 70), (sidebarOpen && self.sidebarMode == 1) ? icBright : icDim);
+        drawIconGit(NSMakePoint(17, 116), (sidebarOpen && self.sidebarMode == 2) ? icBright : icDim);
+        drawIconExtensions(NSMakePoint(17, 162), (sidebarOpen && self.sidebarMode == 3) ? icBright : icDim);
+        drawIconBolt(NSMakePoint(17, 208), icDim);
+        drawIconPalette(NSMakePoint(17, 254), icDim);
+        drawIconTheme(NSMakePoint(17, 300), icDim);
+        drawIconPlay(NSMakePoint(17, 346), colorFromRGB(0x4EC9B0));
     }
 
     // Sidebar
@@ -1369,16 +1542,25 @@ static const CGFloat kLineH     = 20.0;
         [borderColor setFill]; NSRectFill(NSMakeRect(kActivityW + kSidebarW - 1, 0, 1, H - kStatusH));
 
         if (self.sidebarMode == 0) {
-            [@"EXPLORER" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
-            [@"+  ✎  ⌫  ⌂" drawAtPoint:NSMakePoint(kActivityW + 122, 8) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5], NSForegroundColorAttributeName: fgColor}];
-            CGFloat fy = 34;
+            [@"EXPLORER" drawAtPoint:NSMakePoint(kActivityW + 14, 11) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            NSColor *actIc = colorFromRGB(0xCCCCCC);
+            drawIconPlus(NSMakePoint(kActivityW + 128, 12), actIc);
+            drawIconPencil(NSMakePoint(kActivityW + 154, 12), actIc);
+            drawIconTrash(NSMakePoint(kActivityW + 180, 12), actIc);
+            drawIconFolder(NSMakePoint(kActivityW + 206, 12), actIc);
+            CGFloat fy = 36;
             CGFloat fileListMaxY = MAX(180, (H - kStatusH) * 0.54);
             for (NSString *rel in self.explorerFiles) {
                 if (fy > fileListMaxY - 22) break;
                 BOOL act = tab.path && [tab.path hasSuffix:rel];
-                if (act) { [activeLineBg setFill]; NSRectFill(NSMakeRect(kActivityW, fy, kSidebarW - 1, 22)); }
-                [rel drawAtPoint:NSMakePoint(kActivityW + 12, fy + 3) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
-                fy += 22;
+                NSRect rowR = NSMakeRect(kActivityW + 6, fy, kSidebarW - 13, 22);
+                BOOL hov = NSPointInRect(self.hoverPoint, rowR);
+                if (act) drawRoundedBox(rowR, 5, activeLineBg, nil);
+                else if (hov) drawRoundedBox(rowR, 5, colorFromRGB(0x2E2E30), nil);
+                [fileBadgeColor(rel) setFill];
+                [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(kActivityW + 14, fy + 8, 6, 6)] fill];
+                [rel drawAtPoint:NSMakePoint(kActivityW + 26, fy + 3) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
+                fy += 23;
             }
             // Outline View (symbols f<id>)
             CGFloat oy = fileListMaxY + 6;
@@ -1415,8 +1597,8 @@ static const CGFloat kLineH     = 20.0;
             }
         } else if (self.sidebarMode == 2) {
             [@"SOURCE CONTROL" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
-            [statusColor setFill]; NSRectFill(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 24));
-            [@"Commit All Changes..." drawAtPoint:NSMakePoint(kActivityW + 36, 34) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
+            drawRoundedBox(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 26), 6, statusColor, nil);
+            [@"Commit All Changes" drawAtPoint:NSMakePoint(kActivityW + 56, 36) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
             CGFloat gy = 64;
             if (self.gitChanges.count == 0) {
                 [@"Working tree clean." drawAtPoint:NSMakePoint(kActivityW + 12, gy) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
@@ -1429,8 +1611,8 @@ static const CGFloat kLineH     = 20.0;
             }
         } else {
             [@"PLUGINS & MCP" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
-            [statusColor setFill]; NSRectFill(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 24));
-            [@"Open .diteditor.json" drawAtPoint:NSMakePoint(kActivityW + 40, 34) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
+            drawRoundedBox(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 26), 6, statusColor, nil);
+            [@"Open .diteditor.json" drawAtPoint:NSMakePoint(kActivityW + 52, 36) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
             CGFloat py = 66;
             for (NSString *pl in self.plugins) {
                 [[NSString stringWithFormat:@"▶ %@", pl] drawAtPoint:NSMakePoint(kActivityW + 12, py + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
@@ -1443,23 +1625,30 @@ static const CGFloat kLineH     = 20.0;
         }
     }
 
-    // Tab bar
+    // Tab bar (clean file dots, active top accent, crisp close x)
     if (!self.zenMode) {
-    [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, 0, W - edX, kTabH));
-    int32_t activeIdx = dit_f102(self.tabMgr);
-    CGFloat tx = edX;
-    for (NSUInteger i = 0; i < self.tabs.count; i++) {
-        DitTab *t = self.tabs[i];
-        BOOL act = ((int32_t)i == activeIdx);
-        [(act ? bgColor : sidebarColor) setFill]; NSRectFill(NSMakeRect(tx, 0, kTabW, kTabH));
-        if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(tx, 0, kTabW, 2)); }
-        [borderColor setFill]; NSRectFill(NSMakeRect(tx + kTabW - 1, 0, 1, kTabH));
-        NSString *lbl = dit_f81(t.ed) ? [NSString stringWithFormat:@"%@ ●", t.title] : t.title;
-        [lbl drawAtPoint:NSMakePoint(tx + 12, 9) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
-        if (self.tabs.count > 1) [@"×" drawAtPoint:NSMakePoint(tx + kTabW - 18, 8) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.0], NSForegroundColorAttributeName: gutterFg}];
-        tx += kTabW;
-    }
-    [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
+        [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, 0, W - edX, kTabH));
+        int32_t activeIdx = dit_f102(self.tabMgr);
+        CGFloat tx = edX;
+        for (NSUInteger i = 0; i < self.tabs.count; i++) {
+            DitTab *t = self.tabs[i];
+            BOOL act = ((int32_t)i == activeIdx);
+            NSRect tr = NSMakeRect(tx, 0, kTabW, kTabH);
+            BOOL hov = NSPointInRect(self.hoverPoint, tr);
+            [(act ? bgColor : (hov ? colorFromRGB(0x2D2D30) : sidebarColor)) setFill];
+            NSRectFill(tr);
+            if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(tx, 0, kTabW, 2.5)); }
+            [borderColor setFill]; NSRectFill(NSMakeRect(tx + kTabW - 1, 0, 1, kTabH));
+            [fileBadgeColor(t.title ?: @"") setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(tx + 12, 16, 6.5, 6.5)] fill];
+            NSString *lbl = dit_f81(t.ed) ? [NSString stringWithFormat:@"%@  ●", t.title] : t.title;
+            [lbl drawAtPoint:NSMakePoint(tx + 24, 11) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
+            if (self.tabs.count > 1 && (act || hov)) {
+                [@"×" drawAtPoint:NSMakePoint(tx + kTabW - 19, 10) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:14.0], NSForegroundColorAttributeName: gutterFg}];
+            }
+            tx += kTabW;
+        }
+        [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
 
     // Breadcrumb
     NSString *crumb = [NSString stringWithFormat:@"DitEditor  ›  %@%@", tab.title, self.splitEnabled ? @"   [Split View — Cmd+\\]" : @""];
@@ -1560,9 +1749,13 @@ static const CGFloat kLineH     = 20.0;
             if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(ptx, py + 24, 62, 1.5)); }
             ptx += 92;
         }
-        [@">_ Run Cmd" drawAtPoint:NSMakePoint(W - 180, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
-        [@"✓ Tests" drawAtPoint:NSMakePoint(W - 255, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xB5CEA8)}];
-        [@"▶ Run Check" drawAtPoint:NSMakePoint(W - 92, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+        // Clean pill buttons in panel header
+        drawRoundedBox(NSMakeRect(W - 262, py + 4, 72, 20), 5, colorFromRGB(0x2D3A2F), colorFromRGB(0x4E6E52));
+        [@"Tests" drawAtPoint:NSMakePoint(W - 242, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xB5CEA8)}];
+        drawRoundedBox(NSMakeRect(W - 182, py + 4, 82, 20), 5, colorFromRGB(0x333336), colorFromRGB(0x4A4A4F));
+        [@"Run Cmd" drawAtPoint:NSMakePoint(W - 166, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+        drawRoundedBox(NSMakeRect(W - 94, py + 4, 84, 20), 5, colorFromRGB(0x1E3D3A), colorFromRGB(0x4EC9B0));
+        [@"Run Check" drawAtPoint:NSMakePoint(W - 81, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
 
         NSString *bodyText = self.terminalOutput;
         if (self.panelTab == 1) {
@@ -1574,17 +1767,22 @@ static const CGFloat kLineH     = 20.0;
         [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
     }
 
-    // Quick Open modal (Cmd+P)
+    // Quick Open modal (Cmd+P) with rounded frame & shadow
     if (self.quickOpenVisible) {
-        CGFloat pw = 420, ph = 250;
-        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 14, pw, ph);
-        [sidebarColor setFill]; NSRectFill(pr);
-        [accentColor setFill]; NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
-        [[NSString stringWithFormat:@"Quick Open: %@_", self.quickOpenQuery] drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
-        CGFloat iy = pr.origin.y + 38;
+        CGFloat pw = 450, ph = 256;
+        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 16, pw, ph);
+        [NSGraphicsContext saveGraphicsState];
+        NSShadow *sh = [NSShadow new]; sh.shadowBlurRadius = 18; sh.shadowOffset = NSMakeSize(0, -6); sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.55]; [sh set];
+        drawRoundedBox(pr, 10, sidebarColor, colorFromRGB(0x3F3F44));
+        [NSGraphicsContext restoreGraphicsState];
+        drawRoundedBox(NSMakeRect(pr.origin.x + 12, pr.origin.y + 10, pw - 24, 28), 6, bgColor, accentColor);
+        [[NSString stringWithFormat:@"Quick Open  %@_", self.quickOpenQuery] drawAtPoint:NSMakePoint(pr.origin.x + 22, pr.origin.y + 16) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: fgColor}];
+        CGFloat iy = pr.origin.y + 46;
         for (NSInteger i = 0; i < MIN(8, (NSInteger)self.quickOpenItems.count); i++) {
-            if (i == self.quickOpenSel) { [statusColor setFill]; NSRectFill(NSMakeRect(pr.origin.x + 4, iy - 2, pw - 8, 24)); }
-            [self.quickOpenItems[i] drawAtPoint:NSMakePoint(pr.origin.x + 14, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: (i == self.quickOpenSel) ? [NSColor whiteColor] : fgColor}];
+            if (i == self.quickOpenSel) drawRoundedBox(NSMakeRect(pr.origin.x + 8, iy - 2, pw - 16, 24), 6, statusColor, nil);
+            [fileBadgeColor(self.quickOpenItems[i]) setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(pr.origin.x + 18, iy + 7, 6, 6)] fill];
+            [self.quickOpenItems[i] drawAtPoint:NSMakePoint(pr.origin.x + 30, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: (i == self.quickOpenSel) ? [NSColor whiteColor] : fgColor}];
             iy += 25;
         }
     }
@@ -1600,25 +1798,27 @@ static const CGFloat kLineH     = 20.0;
 
     // Command Palette modal (Cmd+Shift+P, pure-Dit dit_f140..f147)
     if (dit_f141(self.palette)) {
-        CGFloat pw = 420, ph = 200;
-        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 14, pw, ph);
-        [sidebarColor setFill]; NSRectFill(pr);
-        [accentColor setFill]; NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
-        [@"Command Palette  (↑/↓, Enter, Esc)" drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
+        CGFloat pw = 450, ph = 206;
+        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 16, pw, ph);
+        [NSGraphicsContext saveGraphicsState];
+        NSShadow *sh = [NSShadow new]; sh.shadowBlurRadius = 18; sh.shadowOffset = NSMakeSize(0, -6); sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.55]; [sh set];
+        drawRoundedBox(pr, 10, sidebarColor, colorFromRGB(0x3F3F44));
+        [NSGraphicsContext restoreGraphicsState];
+        [@"Command Palette  (Up/Down, Enter, Esc)" drawAtPoint:NSMakePoint(pr.origin.x + 16, pr.origin.y + 12) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
         NSArray<NSString *> *cmds = @[
-            @"File: Save Active File               Cmd+S",
-            @"Edit: Undo                           Cmd+Z",
-            @"Edit: Redo                     Cmd+Shift+Z",
-            @"View: Toggle Dark+ / Light+ Theme    Cmd+T",
-            @"View: Toggle Explorer Sidebar        Cmd+B",
-            @"Navigate: Go to Line Start            Home"
+            @"File: Save Active File                 Cmd+S",
+            @"Edit: Undo                             Cmd+Z",
+            @"Edit: Redo                       Cmd+Shift+Z",
+            @"View: Toggle Dark+ / Light+ Theme      Cmd+T",
+            @"View: Toggle Explorer Sidebar          Cmd+B",
+            @"Navigate: Go to Line Start              Home"
         ];
         int32_t selIdx = dit_f143(self.palette);
-        CGFloat iy = pr.origin.y + 38;
+        CGFloat iy = pr.origin.y + 40;
         for (NSInteger i = 0; i < (NSInteger)cmds.count; i++) {
-            if ((int32_t)i == selIdx) { [statusColor setFill]; NSRectFill(NSMakeRect(pr.origin.x + 4, iy - 2, pw - 8, 24)); }
-            [cmds[i] drawAtPoint:NSMakePoint(pr.origin.x + 14, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: ((int32_t)i == selIdx) ? [NSColor whiteColor] : fgColor}];
-            iy += 25;
+            if ((int32_t)i == selIdx) drawRoundedBox(NSMakeRect(pr.origin.x + 8, iy - 2, pw - 16, 24), 6, statusColor, nil);
+            [cmds[i] drawAtPoint:NSMakePoint(pr.origin.x + 16, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: ((int32_t)i == selIdx) ? [NSColor whiteColor] : fgColor}];
+            iy += 26;
         }
     }
 
