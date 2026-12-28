@@ -4,6 +4,15 @@ An ultra-compact, deterministic code editor — designed as a lightweight altern
 
 Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of JavaScript, **DitEditor** compiles its gap buffer, line index, selection/viewport state, undo/redo stack, syntax lexer, search/bracket matcher, multi-tab manager, split-pane layout, bracket diagnostics, VT100 keyboard decoder, command palette, file I/O helpers, theme tokens, ANSI renderer, and **pure-Dit VS Code desktop window rasterizer** straight into a standalone native binary (**~36–37 KB**) with zero C, zero ncurses, and zero external runtime dependencies.
 
+## Ecosystem Architecture
+
+```text
+ditlang/Dit          → Compiler & language (ARM64 bootstrap, LLVM IR, C-ABI --lib)
+ditlang/DitNative    → Cross-platform UI framework (React Native / Flutter alternative)
+ditlang/DitDesktop   → Desktop windowing & OS shell (window, vector icons, dialogs, clipboard)
+ditlang/DitEditor    → VS Code alternative built on Dit + DitDesktop
+```
+
 ## Rendered Pure-Dit Desktop Window (960×560)
 
 Every pixel below was rendered directly by a standalone pure-Dit binary (`./diteditor desktop`, scanline streaming with `< 1 KB` RAM):
