@@ -67,6 +67,7 @@ Shortcuts: `Ctrl+S` Save · `Ctrl+Z` Undo · `Ctrl+Y` Redo · `Ctrl+B` Sidebar �
 
 - [x] Gap buffer, line index, selection, viewport, undo/redo, syntax lexer, search, bracket matching, Dark+/Light+ themes, command dispatcher, and ANSI renderer in pure Dit
 - [x] Multi-tab manager (`src/tabs.dt`), split-pane layout (`src/layout.dt`), bracket diagnostics (`src/diag.dt`), command palette (`src/palette.dt`), and I/O helpers (`src/fs.dt`)
+- [x] Native macOS **`DitEditor.app`** (**171 KB**) linked to pure-Dit `build/dit_engine.o`: Quick Open (`Cmd+P`), Find & Replace (`Cmd+F`/`Cmd+H`), Workspace Search (`Cmd+Shift+F`), Explorer New/Rename/Delete/Open Folder, Git Source Control (status, diff, commit), Go to Line (`Ctrl+G`), Split Editor (`Cmd+\`), auto-indent, auto-pair brackets/quotes, minimap, and integrated Terminal/Problems/Output panel (`Cmd+J`/`Cmd+R`)
 - [x] Keyboard & VT100/ANSI escape decoder (`src/input.dt`) + interactive stdin session (`examples/interactive.dt`)
 - [x] 114/114 deterministic unit assertions (`tests/core_test.dt`)
 - [ ] Live terminal raw-mode host (no external `stty` needed)

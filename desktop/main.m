@@ -1,80 +1,92 @@
 // DitEditor / desktop/main.m
 // Native macOS AppKit host for the pure-Dit editor engine (dit build --lib).
-// Features:
-//   - Multi-tab bar with close (x) & Cmd+W via dit_f100..f108
-//   - Clickable Explorer sidebar (src/, examples/, tests/)
-//   - Syntax highlighting via dit_f58 + dit_f59 (Dark+ / Light+)
-//   - Text selection (drag, Cmd+A), Copy/Paste (Cmd+C/V) via dit_f31..f36
-//   - Undo/Redo (Cmd+Z / Cmd+Shift+Z) via dit_f40..f47
-//   - Live Find bar (Cmd+F) with highlight & match navigation
-//   - Command Palette overlay (Cmd+Shift+P) powered by dit_f140..f147
-//   - Live Minimap on right edge with click-to-scroll
-//   - Integrated Terminal / Problems / Output panel (Cmd+J, Cmd+R run dit check)
-//   - Live bracket diagnostics from dit_f121..f124
-//   - Full macOS menu bar & status bar (#007ACC)
+// Pure-Dit engine drives: gap buffer, lines, cursor/selection, undo/redo, syntax
+// highlighting, themes, multi-tabs, split-pane layout (dit_f110..f117),
+// bracket diagnostics (dit_f121..f124), and command palette (dit_f140..f147).
 
 #import <Cocoa/Cocoa.h>
 #include <stdint.h>
 
 // Pure-Dit C-ABI exports from src/engine.dt
-extern int32_t dit_f10(int32_t cap);                                   // buf_new
-extern int32_t dit_f12(int32_t buf);                                   // buf_gap_start (cursor)
-extern int32_t dit_f14(int32_t buf);                                   // buf_len
-extern int32_t dit_f15(int32_t buf, int32_t ch);                       // buf_insert_char
-extern int32_t dit_f19(int32_t buf, int32_t pos);                      // buf_char_at
-extern int32_t dit_f20(int32_t buf);                                   // line_count
-extern int32_t dit_f21(int32_t buf, int32_t line);                     // line_start
-extern int32_t dit_f22(int32_t buf, int32_t line);                     // line_end
-extern int32_t dit_f24(int32_t buf);                                   // cursor_line
-extern int32_t dit_f25(int32_t buf);                                   // cursor_col
-extern int32_t dit_f26(int32_t buf, int32_t pos);                      // buf_move_to
-extern int32_t dit_f30(void);                                          // sel_new
-extern int32_t dit_f31(int32_t sel, int32_t anchor, int32_t head);     // sel_set
-extern int32_t dit_f32(int32_t sel);                                   // sel_clear
-extern int32_t dit_f33(int32_t sel);                                   // sel_has
-extern int32_t dit_f34(int32_t sel);                                   // sel_start
-extern int32_t dit_f35(int32_t sel);                                   // sel_end
-extern int32_t dit_f37(int32_t h, int32_t w);                          // vp_new
-extern int32_t dit_f38(int32_t vp, int32_t line);                      // vp_scroll_to
-extern int32_t dit_f40(int32_t cap);                                   // hist_new
-extern int32_t dit_f58(int32_t ch);                                    // tok_classify
-extern int32_t dit_f59(int32_t kind);                                  // tok_color
-extern int32_t dit_f70(int32_t mode);                                  // theme_bg
-extern int32_t dit_f71(int32_t mode);                                  // theme_fg
-extern int32_t dit_f72(int32_t mode);                                  // theme_sidebar
-extern int32_t dit_f73(int32_t mode);                                  // theme_status_bg
-extern int32_t dit_f74(int32_t mode);                                  // theme_active_line
-extern int32_t dit_f75(int32_t mode);                                  // theme_accent
-extern int32_t dit_f76(int32_t mode);                                  // theme_gutter_fg
-extern int32_t dit_f80(int32_t buf, int32_t hist, int32_t sel, int32_t vp); // ed_new
-extern int32_t dit_f81(int32_t ed);                                    // ed_is_dirty
-extern int32_t dit_f82(int32_t ed);                                    // ed_theme
-extern int32_t dit_f83(int32_t ed);                                    // ed_sidebar
-extern int32_t dit_f86(int32_t ed);                                    // ed_mark_saved
-extern int32_t dit_f87(int32_t ed, int32_t cmd, int32_t arg);          // ed_dispatch
-extern int32_t dit_f100(int32_t cap);                                  // tabs_new
-extern int32_t dit_f101(int32_t tm);                                   // tabs_count
-extern int32_t dit_f102(int32_t tm);                                   // tabs_active_idx
-extern int32_t dit_f103(int32_t tm, int32_t ed);                       // tabs_open
-extern int32_t dit_f106(int32_t tm, int32_t idx);                      // tabs_switch
-extern int32_t dit_f108(int32_t tm, int32_t idx);                      // tabs_close
-extern int32_t dit_f121(int32_t buf);                                  // diag_paren_errors
-extern int32_t dit_f122(int32_t buf);                                  // diag_bracket_errors
-extern int32_t dit_f123(int32_t buf);                                  // diag_brace_errors
-extern int32_t dit_f124(int32_t buf);                                  // diag_total_errors
-extern int32_t dit_f140(int32_t count);                                // pal_new
-extern int32_t dit_f141(int32_t pal);                                  // pal_is_open
-extern int32_t dit_f142(int32_t pal);                                  // pal_toggle
-extern int32_t dit_f143(int32_t pal);                                  // pal_selected
-extern int32_t dit_f144(int32_t pal);                                  // pal_move_down
-extern int32_t dit_f145(int32_t pal);                                  // pal_move_up
-extern int32_t dit_f147(int32_t pal, int32_t ed);                      // pal_execute
+extern int32_t dit_f10(int32_t cap);
+extern int32_t dit_f12(int32_t buf);
+extern int32_t dit_f14(int32_t buf);
+extern int32_t dit_f15(int32_t buf, int32_t ch);
+extern int32_t dit_f19(int32_t buf, int32_t pos);
+extern int32_t dit_f20(int32_t buf);
+extern int32_t dit_f21(int32_t buf, int32_t line);
+extern int32_t dit_f22(int32_t buf, int32_t line);
+extern int32_t dit_f24(int32_t buf);
+extern int32_t dit_f25(int32_t buf);
+extern int32_t dit_f26(int32_t buf, int32_t pos);
+extern int32_t dit_f30(void);
+extern int32_t dit_f31(int32_t sel, int32_t anchor, int32_t head);
+extern int32_t dit_f32(int32_t sel);
+extern int32_t dit_f33(int32_t sel);
+extern int32_t dit_f34(int32_t sel);
+extern int32_t dit_f35(int32_t sel);
+extern int32_t dit_f37(int32_t h, int32_t w);
+extern int32_t dit_f38(int32_t vp, int32_t line);
+extern int32_t dit_f40(int32_t cap);
+extern int32_t dit_f58(int32_t ch);
+extern int32_t dit_f59(int32_t kind);
+extern int32_t dit_f70(int32_t mode);
+extern int32_t dit_f71(int32_t mode);
+extern int32_t dit_f72(int32_t mode);
+extern int32_t dit_f73(int32_t mode);
+extern int32_t dit_f74(int32_t mode);
+extern int32_t dit_f75(int32_t mode);
+extern int32_t dit_f76(int32_t mode);
+extern int32_t dit_f80(int32_t buf, int32_t hist, int32_t sel, int32_t vp);
+extern int32_t dit_f81(int32_t ed);
+extern int32_t dit_f82(int32_t ed);
+extern int32_t dit_f83(int32_t ed);
+extern int32_t dit_f86(int32_t ed);
+extern int32_t dit_f87(int32_t ed, int32_t cmd, int32_t arg);
+extern int32_t dit_f100(int32_t cap);
+extern int32_t dit_f101(int32_t tm);
+extern int32_t dit_f102(int32_t tm);
+extern int32_t dit_f103(int32_t tm, int32_t ed);
+extern int32_t dit_f106(int32_t tm, int32_t idx);
+extern int32_t dit_f108(int32_t tm, int32_t idx);
+extern int32_t dit_f110(int32_t w, int32_t h, int32_t sw);
+extern int32_t dit_f111(int32_t geo, int32_t mode);
+extern int32_t dit_f115(int32_t geo, int32_t sidebarOpen);
+extern int32_t dit_f121(int32_t buf);
+extern int32_t dit_f122(int32_t buf);
+extern int32_t dit_f123(int32_t buf);
+extern int32_t dit_f124(int32_t buf);
+extern int32_t dit_f140(int32_t count);
+extern int32_t dit_f141(int32_t pal);
+extern int32_t dit_f142(int32_t pal);
+extern int32_t dit_f143(int32_t pal);
+extern int32_t dit_f144(int32_t pal);
+extern int32_t dit_f145(int32_t pal);
+extern int32_t dit_f147(int32_t pal, int32_t ed);
 
 static NSColor *colorFromRGB(int32_t rgb) {
-    CGFloat r = ((rgb >> 16) & 0xFF) / 255.0;
-    CGFloat g = ((rgb >> 8) & 0xFF) / 255.0;
-    CGFloat b = (rgb & 0xFF) / 255.0;
-    return [NSColor colorWithCalibratedRed:r green:g blue:b alpha:1.0];
+    return [NSColor colorWithCalibratedRed:((rgb >> 16) & 0xFF) / 255.0
+                                     green:((rgb >> 8) & 0xFF) / 255.0
+                                      blue:(rgb & 0xFF) / 255.0
+                                     alpha:1.0];
+}
+
+static NSString *runShell(NSString *cmd, NSString *cwd) {
+    NSTask *task = [NSTask new];
+    task.launchPath = @"/bin/sh";
+    task.currentDirectoryPath = cwd ?: @"/";
+    task.arguments = @[@"-c", cmd];
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = pipe;
+    @try {
+        [task launch];
+        NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+        [task waitUntilExit];
+        return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+    } @catch (NSException *ex) {
+        return [NSString stringWithFormat:@"error: %@\n", ex.reason];
+    }
 }
 
 @interface DitTab : NSObject
@@ -94,6 +106,8 @@ static NSColor *colorFromRGB(int32_t rgb) {
 @property (nonatomic, strong) NSMutableArray<NSString *> *explorerFiles;
 @property (nonatomic, assign) int32_t tabMgr;
 @property (nonatomic, assign) int32_t palette;
+@property (nonatomic, assign) int32_t layoutGeo;
+@property (nonatomic, assign) BOOL splitEnabled;
 @property (nonatomic, assign) NSInteger scrollLine;
 @property (nonatomic, copy) NSString *workspaceDir;
 @property (nonatomic, assign) BOOL cursorVisible;
@@ -101,44 +115,51 @@ static NSColor *colorFromRGB(int32_t rgb) {
 @property (nonatomic, assign) BOOL draggingSelection;
 @property (nonatomic, assign) int32_t dragAnchor;
 
+// Sidebar mode: 0=EXPLORER, 1=SEARCH, 2=GIT
+@property (nonatomic, assign) NSInteger sidebarMode;
+
+// Workspace search state
+@property (nonatomic, assign) BOOL wsSearchFocused;
+@property (nonatomic, strong) NSMutableString *wsQuery;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *wsResults;
+
+// Git source control state
+@property (nonatomic, copy) NSString *gitBranch;
+@property (nonatomic, strong) NSMutableArray<NSString *> *gitChanges;
+
 // Integrated bottom panel state
 @property (nonatomic, assign) BOOL panelOpen;
 @property (nonatomic, assign) NSInteger panelTab; // 0=TERMINAL, 1=PROBLEMS, 2=OUTPUT
 @property (nonatomic, copy) NSString *terminalOutput;
 
-// In-file find bar state
+// Find & Replace bar (Cmd+F / Cmd+H)
 @property (nonatomic, assign) BOOL findOpen;
+@property (nonatomic, assign) BOOL replaceFocus;
 @property (nonatomic, strong) NSMutableString *findQuery;
+@property (nonatomic, strong) NSMutableString *replaceQuery;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *findMatches;
 @property (nonatomic, assign) NSInteger findCurrent;
 
-- (void)openFilePath:(NSString *)path;
-- (void)openFileDialog;
-- (void)newScratchTab;
-- (void)saveActiveFile;
-- (void)closeActiveTab;
-- (void)toggleSidebar;
-- (void)toggleTheme;
-- (void)togglePanel;
-- (void)toggleFind;
-- (void)togglePalette;
-- (void)runDitCheck;
-- (void)copySelection;
-- (void)pasteClipboard;
-- (void)selectAllText;
-- (void)doUndo;
-- (void)doRedo;
+// Quick Open overlay (Cmd+P)
+@property (nonatomic, assign) BOOL quickOpenVisible;
+@property (nonatomic, strong) NSMutableString *quickOpenQuery;
+@property (nonatomic, strong) NSMutableArray<NSString *> *quickOpenItems;
+@property (nonatomic, assign) NSInteger quickOpenSel;
+
+// Go to Line overlay (Ctrl+G)
+@property (nonatomic, assign) BOOL gotoLineVisible;
+@property (nonatomic, strong) NSMutableString *gotoLineQuery;
 @end
 
 static const CGFloat kActivityW = 46.0;
-static const CGFloat kSidebarW  = 212.0;
-static const CGFloat kMinimapW  = 86.0;
+static const CGFloat kSidebarW  = 226.0;
+static const CGFloat kMinimapW  = 84.0;
 static const CGFloat kTabW      = 148.0;
 static const CGFloat kTabH      = 34.0;
 static const CGFloat kCrumbH    = 24.0;
 static const CGFloat kPanelH    = 155.0;
 static const CGFloat kStatusH   = 24.0;
-static const CGFloat kGutterW   = 52.0;
+static const CGFloat kGutterW   = 50.0;
 static const CGFloat kLineH     = 20.0;
 
 @implementation DitEditorView
@@ -151,6 +172,12 @@ static const CGFloat kLineH     = 20.0;
     int32_t idx = dit_f102(self.tabMgr);
     if (idx < 0 || idx >= (int32_t)self.tabs.count) idx = 0;
     return self.tabs[idx];
+}
+
+- (DitTab *)secondaryTab {
+    if (self.tabs.count < 2) return [self activeTab];
+    int32_t idx = dit_f102(self.tabMgr);
+    return self.tabs[(idx + 1) % self.tabs.count];
 }
 
 - (NSFont *)codeFont {
@@ -171,31 +198,53 @@ static const CGFloat kLineH     = 20.0;
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+- (void)replaceBufferText:(DitTab *)tab withText:(NSString *)text {
+    int32_t len = dit_f14(tab.buf);
+    dit_f26(tab.buf, len);
+    for (int32_t i = 0; i < len; i++) dit_f87(tab.ed, 2, 0);
+    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
+    const uint8_t *bytes = utf8.bytes;
+    for (NSUInteger i = 0; i < utf8.length && i < 16000; i++) {
+        dit_f15(tab.buf, (int32_t)bytes[i]);
+    }
+    dit_f26(tab.buf, 0);
+    dit_f32(tab.sel);
+}
+
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
         _tabs = [NSMutableArray array];
         _explorerFiles = [NSMutableArray array];
-        _tabMgr = dit_f100(16);
-        _palette = dit_f140(6); // 6 pure-Dit commands: Save, Undo, Redo, Theme, Sidebar, Home
+        _wsQuery = [NSMutableString string];
+        _wsResults = [NSMutableArray array];
+        _gitBranch = @"main";
+        _gitChanges = [NSMutableArray array];
+        _findQuery = [NSMutableString string];
+        _replaceQuery = [NSMutableString string];
+        _findMatches = [NSMutableArray array];
+        _quickOpenQuery = [NSMutableString string];
+        _quickOpenItems = [NSMutableArray array];
+        _gotoLineQuery = [NSMutableString string];
+
+        _tabMgr = dit_f100(24);
+        _palette = dit_f140(6);
+        _layoutGeo = dit_f110((int32_t)frame.size.width, (int32_t)frame.size.height, (int32_t)kSidebarW);
+        _splitEnabled = NO;
+        _sidebarMode = 0;
         _scrollLine = 0;
         _cursorVisible = YES;
         _panelOpen = YES;
         _panelTab = 0;
-        _terminalOutput = @"DitEditor v0.3.0 (pure Dit ARM64 C-ABI engine)\nPress Cmd+R to run `dit check` on active file, Cmd+Shift+P for Command Palette.\n";
-        _findOpen = NO;
-        _findQuery = [NSMutableString string];
-        _findMatches = [NSMutableArray array];
-        _findCurrent = 0;
+        _terminalOutput = @"DitEditor v0.4.0 (pure Dit ARM64 C-ABI engine)\nShortcuts: Cmd+P Quick Open | Cmd+F/H Find+Replace | Cmd+Shift+F Search | Cmd+\\ Split | Ctrl+G Go to Line | Cmd+R Run Check\n";
 
         _workspaceDir = [[NSFileManager defaultManager] currentDirectoryPath];
         if (![[NSFileManager defaultManager] fileExistsAtPath:[_workspaceDir stringByAppendingPathComponent:@"src"]]) {
-            NSString *bundleParent = [[[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByStandardizingPath];
-            if ([[NSFileManager defaultManager] fileExistsAtPath:[bundleParent stringByAppendingPathComponent:@"src"]]) {
-                _workspaceDir = bundleParent;
-            }
+            NSString *bp = [[[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByStandardizingPath];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:[bp stringByAppendingPathComponent:@"src"]]) _workspaceDir = bp;
         }
         [self scanWorkspaceFiles];
+        [self refreshGitStatus];
 
         NSString *defaultFile = [_workspaceDir stringByAppendingPathComponent:@"examples/demo.dt"];
         if ([[NSFileManager defaultManager] fileExistsAtPath:defaultFile]) {
@@ -219,16 +268,32 @@ static const CGFloat kLineH     = 20.0;
 
 - (void)scanWorkspaceFiles {
     [self.explorerFiles removeAllObjects];
-    NSArray<NSString *> *dirs = @[@"src", @"examples", @"tests"];
     NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSString *> *dirs = @[@"src", @"examples", @"tests", @"desktop"];
     for (NSString *sub in dirs) {
         NSString *full = [self.workspaceDir stringByAppendingPathComponent:sub];
         NSArray<NSString *> *items = [[fm contentsOfDirectoryAtPath:full error:nil] sortedArrayUsingSelector:@selector(compare:)];
         for (NSString *name in items) {
-            if ([name hasSuffix:@".dt"]) {
+            if ([name hasSuffix:@".dt"] || [name hasSuffix:@".m"] || [name hasSuffix:@".md"]) {
                 [self.explorerFiles addObject:[sub stringByAppendingPathComponent:name]];
             }
         }
+    }
+    if (self.explorerFiles.count == 0) {
+        NSArray<NSString *> *top = [[fm contentsOfDirectoryAtPath:self.workspaceDir error:nil] sortedArrayUsingSelector:@selector(compare:)];
+        for (NSString *name in top) {
+            if (![name hasPrefix:@"."]) [self.explorerFiles addObject:name];
+        }
+    }
+}
+
+- (void)refreshGitStatus {
+    NSString *br = [runShell(@"git rev-parse --abbrev-ref HEAD 2>/dev/null", self.workspaceDir) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    self.gitBranch = br.length > 0 ? br : @"git";
+    [self.gitChanges removeAllObjects];
+    NSString *st = runShell(@"git status --short 2>/dev/null", self.workspaceDir);
+    for (NSString *line in [st componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        if (line.length > 2) [self.gitChanges addObject:line];
     }
 }
 
@@ -248,12 +313,9 @@ static const CGFloat kLineH     = 20.0;
     tab.ed = dit_f80(tab.buf, tab.hist, tab.sel, tab.vp);
     tab.title = title;
     tab.path = nil;
-
     NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
     const uint8_t *bytes = utf8.bytes;
-    for (NSUInteger i = 0; i < utf8.length && i < 16000; i++) {
-        dit_f15(tab.buf, (int32_t)bytes[i]);
-    }
+    for (NSUInteger i = 0; i < utf8.length && i < 16000; i++) dit_f15(tab.buf, (int32_t)bytes[i]);
     dit_f26(tab.buf, 0);
     dit_f86(tab.ed);
     [self.tabs addObject:tab];
@@ -280,9 +342,78 @@ static const CGFloat kLineH     = 20.0;
     NSString *content = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     if (!content) return;
     [self createScratchTabWithTitle:[path lastPathComponent] text:content];
-    DitTab *tab = [self activeTab];
-    tab.path = path;
+    [self activeTab].path = path;
     [self updateWindowTitle];
+}
+
+- (void)openFolderDialog {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    if ([panel runModal] == NSModalResponseOK && panel.URL.path) {
+        self.workspaceDir = panel.URL.path;
+        [self scanWorkspaceFiles];
+        [self refreshGitStatus];
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)createNewFilePrompt {
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"New File";
+    a.informativeText = @"Relative path inside workspace (e.g. src/hello.dt):";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    tf.stringValue = @"src/new_file.dt";
+    a.accessoryView = tf;
+    [a addButtonWithTitle:@"Create"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0) {
+        NSString *full = [self.workspaceDir stringByAppendingPathComponent:tf.stringValue];
+        [[NSFileManager defaultManager] createDirectoryAtPath:[full stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+        [@";; Created by DitEditor\n" writeToFile:full atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [self scanWorkspaceFiles];
+        [self refreshGitStatus];
+        [self openFilePath:full];
+    }
+}
+
+- (void)renameActiveFilePrompt {
+    DitTab *tab = [self activeTab];
+    if (!tab || !tab.path) return;
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Rename File";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    tf.stringValue = tab.title;
+    a.accessoryView = tf;
+    [a addButtonWithTitle:@"Rename"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0) {
+        NSString *newPath = [[tab.path stringByDeletingLastPathComponent] stringByAppendingPathComponent:tf.stringValue];
+        if ([[NSFileManager defaultManager] moveItemAtPath:tab.path toPath:newPath error:nil]) {
+            tab.path = newPath;
+            tab.title = tf.stringValue;
+            [self scanWorkspaceFiles];
+            [self refreshGitStatus];
+            [self updateWindowTitle];
+            [self setNeedsDisplay:YES];
+        }
+    }
+}
+
+- (void)deleteActiveFilePrompt {
+    DitTab *tab = [self activeTab];
+    if (!tab || !tab.path) return;
+    NSAlert *a = [NSAlert new];
+    a.messageText = [NSString stringWithFormat:@"Delete %@?", tab.title];
+    a.informativeText = @"This will remove the file from disk.";
+    [a addButtonWithTitle:@"Delete"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn) {
+        [[NSFileManager defaultManager] removeItemAtPath:tab.path error:nil];
+        [self scanWorkspaceFiles];
+        [self refreshGitStatus];
+        [self closeActiveTab];
+    }
 }
 
 - (void)saveActiveFile {
@@ -294,14 +425,13 @@ static const CGFloat kLineH     = 20.0;
         if ([panel runModal] == NSModalResponseOK && panel.URL.path) {
             tab.path = panel.URL.path;
             tab.title = [tab.path lastPathComponent];
-        } else {
-            return;
-        }
+        } else return;
     }
     NSString *text = [self bufferText:tab.buf];
     if ([text writeToFile:tab.path atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
         dit_f87(tab.ed, 7, 0);
         self.terminalOutput = [NSString stringWithFormat:@"Saved: %@ (%d bytes)\n", tab.title, dit_f14(tab.buf)];
+        [self refreshGitStatus];
         [self updateWindowTitle];
         [self setNeedsDisplay:YES];
     }
@@ -316,30 +446,17 @@ static const CGFloat kLineH     = 20.0;
     [self setNeedsDisplay:YES];
 }
 
-- (void)closeActiveTab {
-    [self closeTabAtIndex:dit_f102(self.tabMgr)];
-}
+- (void)closeActiveTab { [self closeTabAtIndex:dit_f102(self.tabMgr)]; }
 
-- (void)openFileDialog {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = YES;
-    panel.canChooseDirectories = NO;
-    if ([panel runModal] == NSModalResponseOK && panel.URL.path) {
-        [self openFilePath:panel.URL.path];
+- (void)recomputeQuickOpen {
+    [self.quickOpenItems removeAllObjects];
+    self.quickOpenSel = 0;
+    NSString *q = [self.quickOpenQuery lowercaseString];
+    for (NSString *rel in self.explorerFiles) {
+        if (q.length == 0 || [[rel lowercaseString] containsString:q]) {
+            [self.quickOpenItems addObject:rel];
+        }
     }
-}
-
-- (void)toggleSidebar { DitTab *t = [self activeTab]; if (t) { dit_f87(t.ed, 9, 0); [self setNeedsDisplay:YES]; } }
-- (void)toggleTheme   { DitTab *t = [self activeTab]; if (t) { dit_f87(t.ed, 8, 0); [self setNeedsDisplay:YES]; } }
-- (void)togglePanel   { self.panelOpen = !self.panelOpen; [self setNeedsDisplay:YES]; }
-- (void)togglePalette { dit_f142(self.palette); [self setNeedsDisplay:YES]; }
-- (void)doUndo        { DitTab *t = [self activeTab]; if (t) { dit_f87(t.ed, 5, 0); [self ensureCursorVisible]; [self updateWindowTitle]; [self setNeedsDisplay:YES]; } }
-- (void)doRedo        { DitTab *t = [self activeTab]; if (t) { dit_f87(t.ed, 6, 0); [self ensureCursorVisible]; [self updateWindowTitle]; [self setNeedsDisplay:YES]; } }
-
-- (void)toggleFind {
-    self.findOpen = !self.findOpen;
-    if (self.findOpen) [self recomputeFindMatches];
-    [self setNeedsDisplay:YES];
 }
 
 - (void)recomputeFindMatches {
@@ -348,93 +465,104 @@ static const CGFloat kLineH     = 20.0;
     DitTab *tab = [self activeTab];
     if (!tab || self.findQuery.length == 0) return;
     NSString *text = [self bufferText:tab.buf];
-    NSRange searchRange = NSMakeRange(0, text.length);
-    while (searchRange.location < text.length) {
-        NSRange found = [text rangeOfString:self.findQuery options:NSCaseInsensitiveSearch range:searchRange];
-        if (found.location == NSNotFound) break;
-        [self.findMatches addObject:@(found.location)];
-        searchRange.location = found.location + 1;
-        searchRange.length = text.length - searchRange.location;
+    NSRange r = NSMakeRange(0, text.length);
+    while (r.location < text.length) {
+        NSRange f = [text rangeOfString:self.findQuery options:NSCaseInsensitiveSearch range:r];
+        if (f.location == NSNotFound) break;
+        [self.findMatches addObject:@(f.location)];
+        r.location = f.location + 1;
+        r.length = text.length - r.location;
     }
 }
 
-- (void)jumpToNextMatch {
+- (void)replaceAllMatches {
     DitTab *tab = [self activeTab];
-    if (!tab || self.findMatches.count == 0) return;
-    NSInteger pos = self.findMatches[self.findCurrent % self.findMatches.count].integerValue;
-    dit_f26(tab.buf, (int32_t)pos);
-    dit_f31(tab.sel, (int32_t)pos, (int32_t)(pos + self.findQuery.length));
-    self.findCurrent = (self.findCurrent + 1) % (NSInteger)self.findMatches.count;
-    [self ensureCursorVisible];
-    [self setNeedsDisplay:YES];
-}
-
-- (void)selectAllText {
-    DitTab *tab = [self activeTab];
-    if (!tab) return;
-    dit_f31(tab.sel, 0, dit_f14(tab.buf));
-    [self setNeedsDisplay:YES];
-}
-
-- (void)copySelection {
-    DitTab *tab = [self activeTab];
-    if (!tab || !dit_f33(tab.sel)) return;
-    int32_t s = dit_f34(tab.sel), e = dit_f35(tab.sel);
-    NSMutableData *d = [NSMutableData dataWithCapacity:(NSUInteger)MAX(0, e - s)];
-    for (int32_t i = s; i < e; i++) {
-        uint8_t c = (uint8_t)(dit_f19(tab.buf, i) & 0xFF);
-        [d appendBytes:&c length:1];
-    }
-    NSString *str = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-    if (str) {
-        [[NSPasteboard generalPasteboard] clearContents];
-        [[NSPasteboard generalPasteboard] setString:str forType:NSPasteboardTypeString];
-    }
-}
-
-- (void)pasteClipboard {
-    DitTab *tab = [self activeTab];
-    if (!tab) return;
-    NSString *str = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-    if (!str) return;
-    NSData *utf8 = [str dataUsingEncoding:NSUTF8StringEncoding];
-    const uint8_t *bytes = utf8.bytes;
-    for (NSUInteger i = 0; i < utf8.length; i++) {
-        dit_f87(tab.ed, 1, (int32_t)bytes[i]);
-    }
-    dit_f32(tab.sel);
-    [self ensureCursorVisible];
+    if (!tab || self.findQuery.length == 0) return;
+    NSString *text = [self bufferText:tab.buf];
+    NSString *updated = [text stringByReplacingOccurrencesOfString:self.findQuery
+                                                        withString:self.replaceQuery
+                                                           options:NSCaseInsensitiveSearch
+                                                             range:NSMakeRange(0, text.length)];
+    [self replaceBufferText:tab withText:updated];
+    [self recomputeFindMatches];
+    self.terminalOutput = [NSString stringWithFormat:@"Replaced occurrences of '%@' with '%@'\n", self.findQuery, self.replaceQuery];
     [self updateWindowTitle];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)recomputeWorkspaceSearch {
+    [self.wsResults removeAllObjects];
+    if (self.wsQuery.length < 2) return;
+    NSString *q = [self.wsQuery lowercaseString];
+    for (NSString *rel in self.explorerFiles) {
+        NSString *full = [self.workspaceDir stringByAppendingPathComponent:rel];
+        NSString *content = [NSString stringWithContentsOfFile:full encoding:NSUTF8StringEncoding error:nil];
+        if (!content) continue;
+        NSArray<NSString *> *lines = [content componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+        for (NSUInteger i = 0; i < lines.count; i++) {
+            if ([[lines[i] lowercaseString] containsString:q]) {
+                [self.wsResults addObject:@{@"file": rel, @"line": @(i), @"text": [lines[i] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]}];
+                if (self.wsResults.count >= 40) return;
+            }
+        }
+    }
+}
+
+- (void)jumpToLine:(NSInteger)line1based {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    int32_t maxLine = MAX(0, dit_f20(tab.buf) - 1);
+    int32_t target = MAX(0, MIN(maxLine, (int32_t)(line1based - 1)));
+    dit_f26(tab.buf, dit_f21(tab.buf, target));
+    self.scrollLine = MAX(0, target - 3);
     [self setNeedsDisplay:YES];
 }
 
 - (void)runDitCheck {
     self.panelOpen = YES;
-    self.panelTab = 2; // OUTPUT
+    self.panelTab = 2;
     DitTab *tab = [self activeTab];
-    NSString *cmd = [NSString stringWithFormat:@"cd \"%@\" && ./diteditor check 2>&1 | tail -n 12", self.workspaceDir];
-    if (tab && tab.path) {
-        NSString *rel = [tab.path hasPrefix:self.workspaceDir]
-            ? [tab.path substringFromIndex:self.workspaceDir.length + 1]
-            : tab.path;
-        cmd = [NSString stringWithFormat:@"cd \"%@\" && (command -v dit || [ -x ../Dit/dit ] && echo ../Dit/dit || echo /Users/akivaron/.gemini/antigravity-cli/brain/009b5024-7a21-4ca1-b586-7f5468c2a2b3/scratch/Dit/dit) | xargs -I{} {} check \"%@\" 2>&1", self.workspaceDir, rel];
-    }
-    NSTask *task = [NSTask new];
-    task.launchPath = @"/bin/sh";
-    task.arguments = @[@"-c", cmd];
-    NSPipe *pipe = [NSPipe pipe];
-    task.standardOutput = pipe;
-    task.standardError = pipe;
-    @try {
-        [task launch];
-        NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
-        [task waitUntilExit];
-        NSString *out = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"(no output)";
-        self.terminalOutput = [NSString stringWithFormat:@"$ dit check %@\n%@", tab.title ?: @"", out];
-    } @catch (NSException *ex) {
-        self.terminalOutput = [NSString stringWithFormat:@"error: %@\n", ex.reason];
-    }
+    NSString *ditBin = @"/Users/akivaron/.gemini/antigravity-cli/brain/009b5024-7a21-4ca1-b586-7f5468c2a2b3/scratch/Dit/dit";
+    NSString *rel = (tab && tab.path && [tab.path hasPrefix:self.workspaceDir]) ? [tab.path substringFromIndex:self.workspaceDir.length + 1] : @"src/engine.dt";
+    NSString *cmd = [NSString stringWithFormat:@"if command -v dit >/dev/null 2>&1; then dit check \"%@\"; elif [ -x ../Dit/dit ]; then ../Dit/dit check \"%@\"; else \"%@\" check \"%@\"; fi", rel, rel, ditBin, rel];
+    NSString *out = runShell(cmd, self.workspaceDir);
+    self.terminalOutput = [NSString stringWithFormat:@"$ dit check %@\n%@", rel, out];
     [self setNeedsDisplay:YES];
+}
+
+- (void)runTerminalCommandPrompt {
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Run Terminal Command";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
+    tf.stringValue = @"git status --short";
+    a.accessoryView = tf;
+    [a addButtonWithTitle:@"Run"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0) {
+        self.panelOpen = YES;
+        self.panelTab = 0;
+        self.terminalOutput = [NSString stringWithFormat:@"$ %@\n%@", tf.stringValue, runShell(tf.stringValue, self.workspaceDir)];
+        [self refreshGitStatus];
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)gitCommitPrompt {
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Git Commit";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 300, 24)];
+    tf.stringValue = @"update: edits from DitEditor";
+    a.accessoryView = tf;
+    [a addButtonWithTitle:@"Commit"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0) {
+        NSString *out = runShell([NSString stringWithFormat:@"git add -A && git commit -m \"%@\"", tf.stringValue], self.workspaceDir);
+        self.panelOpen = YES;
+        self.panelTab = 0;
+        self.terminalOutput = out;
+        [self refreshGitStatus];
+        [self setNeedsDisplay:YES];
+    }
 }
 
 - (void)ensureCursorVisible {
@@ -452,99 +580,196 @@ static const CGFloat kLineH     = 20.0;
 - (void)moveCursorVertical:(int)delta {
     DitTab *tab = [self activeTab];
     if (!tab) return;
-    int32_t curLine = dit_f24(tab.buf);
-    int32_t curCol  = dit_f25(tab.buf);
     int32_t maxLine = dit_f20(tab.buf) - 1;
-    int32_t target  = MAX(0, MIN(maxLine, curLine + delta));
+    int32_t target  = MAX(0, MIN(maxLine, dit_f24(tab.buf) + delta));
     int32_t ls = dit_f21(tab.buf, target);
     int32_t le = dit_f22(tab.buf, target);
-    dit_f26(tab.buf, MIN(le, ls + curCol));
+    dit_f26(tab.buf, MIN(le, ls + dit_f25(tab.buf)));
     dit_f32(tab.sel);
     [self ensureCursorVisible];
+}
+
+- (void)insertAutoIndentNewline:(DitTab *)tab {
+    int32_t cl = dit_f24(tab.buf);
+    int32_t ls = dit_f21(tab.buf, cl);
+    int32_t le = dit_f22(tab.buf, cl);
+    int32_t indent = 0;
+    for (int32_t p = ls; p < le && dit_f19(tab.buf, p) == ' '; p++) indent++;
+    dit_f87(tab.ed, 1, 10);
+    for (int32_t i = 0; i < indent && i < 16; i++) dit_f87(tab.ed, 1, 32);
 }
 
 - (void)keyDown:(NSEvent *)event {
     DitTab *tab = [self activeTab];
     if (!tab) return;
     self.cursorVisible = YES;
-
     NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
     NSString *chars = [event.charactersIgnoringModifiers lowercaseString];
     unsigned short keyCode = event.keyCode;
 
-    // 1. Command Palette modal handling (powered by pure-Dit dit_f140..f147)
+    // 1. Command Palette modal (pure-Dit dit_f140..f147)
     if (dit_f141(self.palette)) {
-        if (keyCode == 53) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; } // Esc
-        if (keyCode == 125) { dit_f144(self.palette); [self setNeedsDisplay:YES]; return; } // Down
-        if (keyCode == 126) { dit_f145(self.palette); [self setNeedsDisplay:YES]; return; } // Up
+        if (keyCode == 53) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 125) { dit_f144(self.palette); [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 126) { dit_f145(self.palette); [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 36) { dit_f147(self.palette, tab.ed); [self updateWindowTitle]; [self ensureCursorVisible]; [self setNeedsDisplay:YES]; return; }
+        return;
+    }
+
+    // 2. Quick Open modal (Cmd+P)
+    if (self.quickOpenVisible) {
+        if (keyCode == 53) { self.quickOpenVisible = NO; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 125 && self.quickOpenItems.count > 0) { self.quickOpenSel = (self.quickOpenSel + 1) % (NSInteger)self.quickOpenItems.count; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 126 && self.quickOpenItems.count > 0) { self.quickOpenSel = (self.quickOpenSel - 1 + (NSInteger)self.quickOpenItems.count) % (NSInteger)self.quickOpenItems.count; [self setNeedsDisplay:YES]; return; }
         if (keyCode == 36) {
-            dit_f147(self.palette, tab.ed);
-            [self updateWindowTitle];
-            [self ensureCursorVisible];
-            [self setNeedsDisplay:YES];
-            return;
+            if (self.quickOpenSel < (NSInteger)self.quickOpenItems.count) {
+                [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.quickOpenItems[self.quickOpenSel]]];
+            }
+            self.quickOpenVisible = NO; [self setNeedsDisplay:YES]; return;
+        }
+        if (keyCode == 51 && self.quickOpenQuery.length > 0) {
+            [self.quickOpenQuery deleteCharactersInRange:NSMakeRange(self.quickOpenQuery.length - 1, 1)];
+            [self recomputeQuickOpen]; [self setNeedsDisplay:YES]; return;
+        }
+        if (event.characters.length > 0) {
+            unichar uc = [event.characters characterAtIndex:0];
+            if (uc >= 32 && uc <= 126) { [self.quickOpenQuery appendFormat:@"%c", (char)uc]; [self recomputeQuickOpen]; [self setNeedsDisplay:YES]; }
         }
         return;
     }
 
-    // 2. Find Bar input handling
+    // 3. Go to Line modal (Ctrl+G)
+    if (self.gotoLineVisible) {
+        if (keyCode == 53) { self.gotoLineVisible = NO; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 36) { self.gotoLineVisible = NO; [self jumpToLine:self.gotoLineQuery.integerValue]; return; }
+        if (keyCode == 51 && self.gotoLineQuery.length > 0) { [self.gotoLineQuery deleteCharactersInRange:NSMakeRange(self.gotoLineQuery.length - 1, 1)]; [self setNeedsDisplay:YES]; return; }
+        if (event.characters.length > 0) {
+            unichar uc = [event.characters characterAtIndex:0];
+            if (uc >= '0' && uc <= '9') { [self.gotoLineQuery appendFormat:@"%c", (char)uc]; [self setNeedsDisplay:YES]; }
+        }
+        return;
+    }
+
+    // 4. Find & Replace input
     if (self.findOpen && !(mods & NSEventModifierFlagCommand)) {
         if (keyCode == 53) { self.findOpen = NO; dit_f32(tab.sel); [self setNeedsDisplay:YES]; return; }
-        if (keyCode == 36) { [self jumpToNextMatch]; return; }
-        if (keyCode == 51 && self.findQuery.length > 0) {
-            [self.findQuery deleteCharactersInRange:NSMakeRange(self.findQuery.length - 1, 1)];
-            [self recomputeFindMatches];
-            [self setNeedsDisplay:YES];
+        if (keyCode == 48) { self.replaceFocus = !self.replaceFocus; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 36) {
+            if (self.findMatches.count > 0) {
+                NSInteger pos = self.findMatches[self.findCurrent % self.findMatches.count].integerValue;
+                dit_f26(tab.buf, (int32_t)pos);
+                dit_f31(tab.sel, (int32_t)pos, (int32_t)(pos + self.findQuery.length));
+                self.findCurrent = (self.findCurrent + 1) % (NSInteger)self.findMatches.count;
+                [self ensureCursorVisible];
+                [self setNeedsDisplay:YES];
+            }
             return;
         }
-        NSString *typed = event.characters;
-        if (typed.length > 0) {
-            unichar uc = [typed characterAtIndex:0];
+        NSMutableString *target = self.replaceFocus ? self.replaceQuery : self.findQuery;
+        if (keyCode == 51 && target.length > 0) {
+            [target deleteCharactersInRange:NSMakeRange(target.length - 1, 1)];
+            if (!self.replaceFocus) [self recomputeFindMatches];
+            [self setNeedsDisplay:YES]; return;
+        }
+        if (event.characters.length > 0) {
+            unichar uc = [event.characters characterAtIndex:0];
             if (uc >= 32 && uc <= 126) {
-                [self.findQuery appendFormat:@"%c", (char)uc];
-                [self recomputeFindMatches];
-                [self setNeedsDisplay:YES];
-                return;
+                [target appendFormat:@"%c", (char)uc];
+                if (!self.replaceFocus) [self recomputeFindMatches];
+                [self setNeedsDisplay:YES]; return;
             }
         }
     }
 
-    // 3. Global Cmd shortcuts
+    // 5. Workspace search input in sidebar
+    if (self.sidebarMode == 1 && self.wsSearchFocused && !(mods & NSEventModifierFlagCommand)) {
+        if (keyCode == 53) { self.wsSearchFocused = NO; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 51 && self.wsQuery.length > 0) {
+            [self.wsQuery deleteCharactersInRange:NSMakeRange(self.wsQuery.length - 1, 1)];
+            [self recomputeWorkspaceSearch]; [self setNeedsDisplay:YES]; return;
+        }
+        if (event.characters.length > 0) {
+            unichar uc = [event.characters characterAtIndex:0];
+            if (uc >= 32 && uc <= 126) {
+                [self.wsQuery appendFormat:@"%c", (char)uc];
+                [self recomputeWorkspaceSearch]; [self setNeedsDisplay:YES]; return;
+            }
+        }
+    }
+
+    // 6. Global Ctrl shortcuts
+    if ((mods & NSEventModifierFlagControl) && [chars isEqualToString:@"g"]) {
+        self.gotoLineVisible = YES; [self.gotoLineQuery setString:@""]; [self setNeedsDisplay:YES]; return;
+    }
+
+    // 7. Global Cmd shortcuts
     if (mods & NSEventModifierFlagCommand) {
-        if ([chars isEqualToString:@"p"] && (mods & NSEventModifierFlagShift)) { [self togglePalette]; return; }
+        if ([chars isEqualToString:@"p"] && (mods & NSEventModifierFlagShift)) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"p"]) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { self.sidebarMode = 1; self.wsSearchFocused = YES; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"o"] && (mods & NSEventModifierFlagShift)) { [self openFolderDialog]; return; }
+        if ([chars isEqualToString:@"f"]) { self.findOpen = YES; self.replaceFocus = NO; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"h"]) { self.findOpen = YES; self.replaceFocus = YES; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"\r"] || keyCode == 36) { if (self.findOpen) [self replaceAllMatches]; return; }
+        if ([chars isEqualToString:@"\\"]) {
+            self.splitEnabled = !self.splitEnabled;
+            dit_f111(self.layoutGeo, self.splitEnabled ? 1 : 0);
+            [self setNeedsDisplay:YES]; return;
+        }
         if ([chars isEqualToString:@"s"]) { [self saveActiveFile]; return; }
-        if ([chars isEqualToString:@"o"]) { [self openFileDialog]; return; }
+        if ([chars isEqualToString:@"o"]) {
+            NSOpenPanel *panel = [NSOpenPanel openPanel];
+            if ([panel runModal] == NSModalResponseOK && panel.URL.path) [self openFilePath:panel.URL.path];
+            return;
+        }
         if ([chars isEqualToString:@"n"]) { [self newScratchTab]; return; }
         if ([chars isEqualToString:@"w"]) { [self closeActiveTab]; return; }
-        if ([chars isEqualToString:@"z"]) { (mods & NSEventModifierFlagShift) ? [self doRedo] : [self doUndo]; return; }
-        if ([chars isEqualToString:@"b"]) { [self toggleSidebar]; return; }
-        if ([chars isEqualToString:@"t"]) { [self toggleTheme]; return; }
-        if ([chars isEqualToString:@"j"]) { [self togglePanel]; return; }
-        if ([chars isEqualToString:@"f"]) { [self toggleFind]; return; }
+        if ([chars isEqualToString:@"z"]) { dit_f87(tab.ed, (mods & NSEventModifierFlagShift) ? 6 : 5, 0); [self ensureCursorVisible]; [self updateWindowTitle]; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"b"]) { dit_f87(tab.ed, 9, 0); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"t"]) { dit_f87(tab.ed, 8, 0); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"j"]) { self.panelOpen = !self.panelOpen; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"r"]) { [self runDitCheck]; return; }
-        if ([chars isEqualToString:@"a"]) { [self selectAllText]; return; }
-        if ([chars isEqualToString:@"c"]) { [self copySelection]; return; }
-        if ([chars isEqualToString:@"v"]) { [self pasteClipboard]; return; }
+        if ([chars isEqualToString:@"a"]) { dit_f31(tab.sel, 0, dit_f14(tab.buf)); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"c"] && dit_f33(tab.sel)) {
+            int32_t s = dit_f34(tab.sel), e = dit_f35(tab.sel);
+            NSString *all = [self bufferText:tab.buf];
+            if (s >= 0 && e <= (int32_t)all.length && e > s) {
+                [[NSPasteboard generalPasteboard] clearContents];
+                [[NSPasteboard generalPasteboard] setString:[all substringWithRange:NSMakeRange(s, e - s)] forType:NSPasteboardTypeString];
+            }
+            return;
+        }
+        if ([chars isEqualToString:@"v"]) {
+            NSString *str = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+            if (str) {
+                NSData *utf8 = [str dataUsingEncoding:NSUTF8StringEncoding];
+                const uint8_t *bytes = utf8.bytes;
+                for (NSUInteger i = 0; i < utf8.length; i++) dit_f87(tab.ed, 1, (int32_t)bytes[i]);
+                dit_f32(tab.sel); [self ensureCursorVisible]; [self updateWindowTitle]; [self setNeedsDisplay:YES];
+            }
+            return;
+        }
         return;
     }
 
-    // 4. Normal editing routed through pure-Dit dit_f87
+    // 8. Normal editing with auto-indent & auto-closing brackets/quotes
     switch (keyCode) {
         case 123: dit_f87(tab.ed, 3, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 124: dit_f87(tab.ed, 4, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 125: [self moveCursorVertical:1]; break;
         case 126: [self moveCursorVertical:-1]; break;
         case 51:  dit_f87(tab.ed, 2, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
-        case 36:  dit_f87(tab.ed, 1, 10); dit_f32(tab.sel); [self ensureCursorVisible]; break;
+        case 36:  [self insertAutoIndentNewline:tab]; dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 48:  dit_f87(tab.ed, 1, 32); dit_f87(tab.ed, 1, 32); dit_f32(tab.sel); break;
         case 115: dit_f87(tab.ed, 10, 0); dit_f32(tab.sel); break;
         case 119: dit_f87(tab.ed, 11, 0); dit_f32(tab.sel); break;
         default: {
-            NSString *typed = event.characters;
-            if (typed.length > 0) {
-                unichar uc = [typed characterAtIndex:0];
+            if (event.characters.length > 0) {
+                unichar uc = [event.characters characterAtIndex:0];
                 if (uc >= 32 && uc <= 126) {
                     dit_f87(tab.ed, 1, (int32_t)uc);
+                    int32_t pair = (uc=='(')?')' : (uc=='[')?']' : (uc=='{')?'}' : (uc=='"')?'"' : (uc=='\'')?'\'' : 0;
+                    if (pair) { dit_f87(tab.ed, 1, pair); dit_f87(tab.ed, 3, 0); }
                     dit_f32(tab.sel);
                     [self ensureCursorVisible];
                 }
@@ -570,10 +795,8 @@ static const CGFloat kLineH     = 20.0;
     DitTab *tab = [self activeTab];
     if (!tab) return 0;
     NSInteger clickedLine = self.scrollLine + (NSInteger)((p.y - kTabH - kCrumbH - 6) / kLineH);
-    int32_t maxLine = dit_f20(tab.buf) - 1;
-    clickedLine = MAX(0, MIN(maxLine, clickedLine));
-    CGFloat cw = [self charWidth];
-    NSInteger col = MAX(0, (NSInteger)round((p.x - (edX + kGutterW + 10)) / MAX(1.0, cw)));
+    clickedLine = MAX(0, MIN(dit_f20(tab.buf) - 1, clickedLine));
+    NSInteger col = MAX(0, (NSInteger)round((p.x - (edX + kGutterW + 10)) / MAX(1.0, [self charWidth])));
     int32_t ls = dit_f21(tab.buf, (int32_t)clickedLine);
     int32_t le = dit_f22(tab.buf, (int32_t)clickedLine);
     return MIN(le, ls + (int32_t)col);
@@ -581,6 +804,7 @@ static const CGFloat kLineH     = 20.0;
 
 - (void)mouseDown:(NSEvent *)event {
     [[self window] makeFirstResponder:self];
+    self.wsSearchFocused = NO;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -591,39 +815,61 @@ static const CGFloat kLineH     = 20.0;
     CGFloat edX = kActivityW + (sidebarOpen ? kSidebarW : 0);
     CGFloat bottomH = kStatusH + (self.panelOpen ? kPanelH : 0);
 
-    // Activity bar clicks
+    // Activity bar
     if (p.x < kActivityW) {
-        if (p.y >= 12 && p.y <= 52) [self toggleSidebar];
-        else if (p.y >= 60 && p.y <= 98) [self toggleFind];
-        else if (p.y >= 106 && p.y <= 144) [self openFileDialog];
-        else if (p.y >= 152 && p.y <= 190) [self togglePalette];
-        else if (p.y >= 198 && p.y <= 236) [self toggleTheme];
-        else if (p.y >= 244 && p.y <= 282) [self runDitCheck];
-        return;
+        if (p.y >= 12 && p.y <= 52) { self.sidebarMode = 0; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
+        else if (p.y >= 60 && p.y <= 98) { self.sidebarMode = 1; self.wsSearchFocused = YES; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
+        else if (p.y >= 106 && p.y <= 144) { self.sidebarMode = 2; [self refreshGitStatus]; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
+        else if (p.y >= 152 && p.y <= 190) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; }
+        else if (p.y >= 198 && p.y <= 236) { dit_f142(self.palette); }
+        else if (p.y >= 244 && p.y <= 282) { dit_f87(tab.ed, 8, 0); }
+        else if (p.y >= 290 && p.y <= 328) { [self runDitCheck]; return; }
+        [self setNeedsDisplay:YES]; return;
     }
 
-    // Sidebar file clicks
-    if (sidebarOpen && p.x < edX && p.y >= 34 && p.y < H - kStatusH) {
-        NSInteger idx = (NSInteger)((p.y - 34) / 22.0);
-        if (idx >= 0 && idx < (NSInteger)self.explorerFiles.count) {
-            [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
+    // Sidebar interactions
+    if (sidebarOpen && p.x < edX && p.y < H - kStatusH) {
+        if (self.sidebarMode == 0) {
+            if (p.y < 32) {
+                if (p.x > kActivityW + 115 && p.x < kActivityW + 142) [self createNewFilePrompt];
+                else if (p.x >= kActivityW + 142 && p.x < kActivityW + 168) [self renameActiveFilePrompt];
+                else if (p.x >= kActivityW + 168 && p.x < kActivityW + 194) [self deleteActiveFilePrompt];
+                else if (p.x >= kActivityW + 194) [self openFolderDialog];
+                return;
+            }
+            NSInteger idx = (NSInteger)((p.y - 34) / 22.0);
+            if (idx >= 0 && idx < (NSInteger)self.explorerFiles.count) {
+                [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
+            }
+        } else if (self.sidebarMode == 1) {
+            if (p.y < 62) { self.wsSearchFocused = YES; [self setNeedsDisplay:YES]; return; }
+            NSInteger idx = (NSInteger)((p.y - 66) / 34.0);
+            if (idx >= 0 && idx < (NSInteger)self.wsResults.count) {
+                NSDictionary *res = self.wsResults[idx];
+                [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:res[@"file"]]];
+                [self jumpToLine:[res[@"line"] integerValue] + 1];
+            }
+        } else if (self.sidebarMode == 2) {
+            if (p.y < 58 && p.y >= 30) { [self gitCommitPrompt]; return; }
+            NSInteger idx = (NSInteger)((p.y - 64) / 22.0);
+            if (idx >= 0 && idx < (NSInteger)self.gitChanges.count) {
+                NSString *entry = self.gitChanges[idx];
+                NSString *file = [[entry substringFromIndex:MIN((NSUInteger)3, entry.length)] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+                self.panelOpen = YES; self.panelTab = 2;
+                self.terminalOutput = [NSString stringWithFormat:@"$ git diff %@\n%@", file, runShell([NSString stringWithFormat:@"git diff \"%@\"", file], self.workspaceDir)];
+                [self setNeedsDisplay:YES];
+            }
         }
         return;
     }
 
-    // Tab bar clicks (switch or close 'x')
+    // Tab bar clicks
     if (p.x >= edX && p.y < kTabH) {
         NSInteger tidx = (NSInteger)((p.x - edX) / kTabW);
-        CGFloat localX = (p.x - edX) - tidx * kTabW;
+        CGFloat lx = (p.x - edX) - tidx * kTabW;
         if (tidx >= 0 && tidx < (NSInteger)self.tabs.count) {
-            if (localX > kTabW - 24 && self.tabs.count > 1) {
-                [self closeTabAtIndex:tidx];
-            } else {
-                dit_f106(self.tabMgr, (int32_t)tidx);
-                self.scrollLine = 0;
-                [self updateWindowTitle];
-                [self setNeedsDisplay:YES];
-            }
+            if (lx > kTabW - 24 && self.tabs.count > 1) [self closeTabAtIndex:tidx];
+            else { dit_f106(self.tabMgr, (int32_t)tidx); self.scrollLine = 0; [self updateWindowTitle]; [self setNeedsDisplay:YES]; }
         }
         return;
     }
@@ -631,31 +877,27 @@ static const CGFloat kLineH     = 20.0;
     // Bottom panel tab clicks
     if (self.panelOpen && p.x >= edX && p.y >= H - bottomH && p.y < H - bottomH + 28) {
         CGFloat lx = p.x - edX;
-        if (lx < 100) self.panelTab = 0;
-        else if (lx < 200) self.panelTab = 1;
-        else if (lx < 290) self.panelTab = 2;
-        else if (lx > W - edX - 90) [self runDitCheck];
-        [self setNeedsDisplay:YES];
-        return;
+        if (lx < 96) self.panelTab = 0;
+        else if (lx < 190) self.panelTab = 1;
+        else if (lx < 280) self.panelTab = 2;
+        else if (lx > W - edX - 185 && lx < W - edX - 95) [self runTerminalCommandPrompt];
+        else if (lx >= W - edX - 95) [self runDitCheck];
+        [self setNeedsDisplay:YES]; return;
     }
 
-    // Minimap click -> jump scroll
+    // Minimap click
     if (p.x >= W - kMinimapW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
-        int32_t totalLines = MAX(1, dit_f20(tab.buf));
+        int32_t total = MAX(1, dit_f20(tab.buf));
         CGFloat ratio = (p.y - (kTabH + kCrumbH)) / MAX(1.0, H - bottomH - kTabH - kCrumbH);
-        self.scrollLine = MAX(0, MIN(totalLines - 1, (NSInteger)(ratio * totalLines)));
-        [self setNeedsDisplay:YES];
-        return;
+        self.scrollLine = MAX(0, MIN(total - 1, (NSInteger)(ratio * total)));
+        [self setNeedsDisplay:YES]; return;
     }
 
-    // Editor area click -> position cursor & start drag selection
+    // Editor click
     if (p.x >= edX + kGutterW && p.x < W - kMinimapW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
         int32_t pos = [self bufferPosFromPoint:p edX:edX];
-        dit_f26(tab.buf, pos);
-        dit_f32(tab.sel);
-        self.draggingSelection = YES;
-        self.dragAnchor = pos;
-        self.cursorVisible = YES;
+        dit_f26(tab.buf, pos); dit_f32(tab.sel);
+        self.draggingSelection = YES; self.dragAnchor = pos; self.cursorVisible = YES;
         [self setNeedsDisplay:YES];
     }
 }
@@ -672,17 +914,76 @@ static const CGFloat kLineH     = 20.0;
     [self setNeedsDisplay:YES];
 }
 
-- (void)mouseUp:(NSEvent *)event {
-    self.draggingSelection = NO;
+- (void)mouseUp:(NSEvent *)event { self.draggingSelection = NO; }
+
+- (void)drawEditorPane:(DitTab *)tab x:(CGFloat)px y:(CGFloat)py w:(CGFloat)pw h:(CGFloat)ph isPrimary:(BOOL)isPrimary mode:(int32_t)mode {
+    NSColor *fgColor      = colorFromRGB(dit_f71(mode));
+    NSColor *activeLineBg = colorFromRGB(dit_f74(mode));
+    NSColor *accentColor  = colorFromRGB(dit_f75(mode));
+    NSColor *gutterFg     = colorFromRGB(dit_f76(mode));
+    NSColor *selBg        = mode == 0 ? colorFromRGB(0x264F78) : colorFromRGB(0xADD6FF);
+    NSColor *findBg       = colorFromRGB(0x515C6A);
+    NSFont *codeFont      = [self codeFont];
+    CGFloat charW         = [self charWidth];
+
+    int32_t totalLines = dit_f20(tab.buf);
+    int32_t curLine    = dit_f24(tab.buf);
+    int32_t curCol     = dit_f25(tab.buf);
+    BOOL hasSel        = isPrimary && (dit_f33(tab.sel) != 0);
+    int32_t selStart   = hasSel ? dit_f34(tab.sel) : -1;
+    int32_t selEnd     = hasSel ? dit_f35(tab.sel) : -1;
+    NSInteger startL   = isPrimary ? self.scrollLine : 0;
+    NSInteger visLines = MAX(1, (NSInteger)(ph / kLineH));
+
+    for (NSInteger r = 0; r < visLines; r++) {
+        int32_t li = (int32_t)(startL + r);
+        if (li >= totalLines) break;
+        CGFloat y = py + r * kLineH;
+        if (isPrimary && li == curLine) {
+            [activeLineBg setFill];
+            NSRectFill(NSMakeRect(px, y, pw, kLineH));
+        }
+        NSString *ln = [NSString stringWithFormat:@"%3d", li + 1];
+        [ln drawAtPoint:NSMakePoint(px + 8, y + 2)
+         withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: (isPrimary && li == curLine) ? fgColor : gutterFg}];
+
+        int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
+        BOOL inComment = NO, inString = NO;
+        CGFloat cx = px + kGutterW + 8;
+        for (int32_t p = ls; p < le; p++) {
+            if (cx > px + pw - 8) break;
+            if (hasSel && p >= selStart && p < selEnd) {
+                [selBg setFill]; NSRectFill(NSMakeRect(cx, y, charW + 0.5, kLineH));
+            } else if (isPrimary && self.findOpen && self.findQuery.length > 0) {
+                for (NSNumber *mn in self.findMatches) {
+                    int32_t mp = mn.intValue;
+                    if (p >= mp && p < mp + (int32_t)self.findQuery.length) {
+                        [findBg setFill]; NSRectFill(NSMakeRect(cx, y, charW + 0.5, kLineH)); break;
+                    }
+                }
+            }
+            int32_t ch = dit_f19(tab.buf, p);
+            if (ch < 0) break;
+            if (!inString && (ch == ';' || ch == '#')) inComment = YES;
+            NSColor *cc = inComment ? colorFromRGB(dit_f59(4)) : inString ? colorFromRGB(dit_f59(3)) : (mode == 0 ? colorFromRGB(dit_f59(dit_f58(ch))) : fgColor);
+            if (inString && ch == '"') inString = NO;
+            else if (!inComment && ch == '"') inString = YES;
+            [[NSString stringWithFormat:@"%c", (char)ch] drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: cc}];
+            cx += charW;
+        }
+        if (isPrimary && self.cursorVisible && li == curLine) {
+            [accentColor setFill];
+            NSRectFill(NSMakeRect(px + kGutterW + 8 + curCol * charW, y + 1, 2.0, kLineH - 2));
+        }
+    }
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
     DitTab *tab = [self activeTab];
     if (!tab) return;
 
-    NSRect bounds = self.bounds;
-    CGFloat W = bounds.size.width;
-    CGFloat H = bounds.size.height;
+    CGFloat W = self.bounds.size.width;
+    CGFloat H = self.bounds.size.height;
     int32_t mode = dit_f82(tab.ed);
     int32_t sidebarOpen = dit_f83(tab.ed);
     CGFloat edX = kActivityW + (sidebarOpen ? kSidebarW : 0);
@@ -697,174 +998,117 @@ static const CGFloat kLineH     = 20.0;
     NSColor *gutterFg     = colorFromRGB(dit_f76(mode));
     NSColor *borderColor  = mode == 0 ? colorFromRGB(0x1B1B1C) : colorFromRGB(0xD4D4D4);
     NSColor *activityBg   = mode == 0 ? colorFromRGB(0x333333) : colorFromRGB(0x2C2C2C);
-    NSColor *selBg        = mode == 0 ? colorFromRGB(0x264F78) : colorFromRGB(0xADD6FF);
-    NSColor *findBg       = colorFromRGB(0x515C6A);
 
     NSFont *uiFont   = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
     NSFont *uiBold   = [NSFont systemFontOfSize:11.0 weight:NSFontWeightSemibold];
-    NSFont *codeFont = [self codeFont];
-    CGFloat charW    = [self charWidth];
+    NSFont *monoSm   = [NSFont fontWithName:@"Menlo" size:11.5] ?: uiFont;
 
-    // 1. Background
-    [bgColor setFill];
-    NSRectFill(bounds);
+    [bgColor setFill]; NSRectFill(self.bounds);
 
-    // 2. Activity Bar
-    [activityBg setFill];
-    NSRectFill(NSMakeRect(0, 0, kActivityW, H - kStatusH));
+    // Activity Bar
+    [activityBg setFill]; NSRectFill(NSMakeRect(0, 0, kActivityW, H - kStatusH));
     if (sidebarOpen) {
-        [accentColor setFill];
-        NSRectFill(NSMakeRect(0, 14, 2.5, 32));
+        CGFloat ay = 14 + self.sidebarMode * 46;
+        [accentColor setFill]; NSRectFill(NSMakeRect(0, ay, 2.5, 32));
     }
-    NSDictionary *iconAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:15.5], NSForegroundColorAttributeName: [NSColor colorWithWhite:0.86 alpha:1.0]};
-    [@"▤" drawAtPoint:NSMakePoint(14, 20)  withAttributes:iconAttrs]; // Explorer
-    [@"⌕" drawAtPoint:NSMakePoint(14, 68)  withAttributes:iconAttrs]; // Find
-    [@"⊕" drawAtPoint:NSMakePoint(14, 114) withAttributes:iconAttrs]; // Open
-    [@"⌘" drawAtPoint:NSMakePoint(14, 160) withAttributes:iconAttrs]; // Palette
-    [@"◐" drawAtPoint:NSMakePoint(14, 206) withAttributes:iconAttrs]; // Theme
-    [@"▶" drawAtPoint:NSMakePoint(15, 252) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.5], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}]; // Run check
+    NSDictionary *ic = @{NSFontAttributeName: [NSFont systemFontOfSize:15.5], NSForegroundColorAttributeName: [NSColor colorWithWhite:0.86 alpha:1.0]};
+    [@"▤" drawAtPoint:NSMakePoint(14, 20)  withAttributes:ic]; // Explorer
+    [@"⌕" drawAtPoint:NSMakePoint(14, 66)  withAttributes:ic]; // Search
+    [@"⎇" drawAtPoint:NSMakePoint(15, 112) withAttributes:ic]; // Git
+    [@"⚡" drawAtPoint:NSMakePoint(13, 158) withAttributes:ic]; // Quick Open
+    [@"⌘" drawAtPoint:NSMakePoint(14, 204) withAttributes:ic]; // Palette
+    [@"◐" drawAtPoint:NSMakePoint(14, 250) withAttributes:ic]; // Theme
+    [@"▶" drawAtPoint:NSMakePoint(15, 296) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.5], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
 
-    // 3. Explorer Sidebar
+    // Sidebar
     if (sidebarOpen) {
-        [sidebarColor setFill];
-        NSRectFill(NSMakeRect(kActivityW, 0, kSidebarW, H - kStatusH));
-        [borderColor setFill];
-        NSRectFill(NSMakeRect(kActivityW + kSidebarW - 1, 0, 1, H - kStatusH));
+        [sidebarColor setFill]; NSRectFill(NSMakeRect(kActivityW, 0, kSidebarW, H - kStatusH));
+        [borderColor setFill]; NSRectFill(NSMakeRect(kActivityW + kSidebarW - 1, 0, 1, H - kStatusH));
 
-        [@"EXPLORER" drawAtPoint:NSMakePoint(kActivityW + 14, 10)
-                  withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
-
-        CGFloat fy = 34.0;
-        for (NSString *rel in self.explorerFiles) {
-            if (fy > H - kStatusH - 22) break;
-            BOOL isActive = tab.path && [tab.path hasSuffix:rel];
-            if (isActive) {
-                [activeLineBg setFill];
-                NSRectFill(NSMakeRect(kActivityW, fy, kSidebarW - 1, 22));
+        if (self.sidebarMode == 0) {
+            [@"EXPLORER" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            [@"+  ✎  ⌫  ⌂" drawAtPoint:NSMakePoint(kActivityW + 122, 8) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5], NSForegroundColorAttributeName: fgColor}];
+            CGFloat fy = 34;
+            for (NSString *rel in self.explorerFiles) {
+                if (fy > H - kStatusH - 22) break;
+                BOOL act = tab.path && [tab.path hasSuffix:rel];
+                if (act) { [activeLineBg setFill]; NSRectFill(NSMakeRect(kActivityW, fy, kSidebarW - 1, 22)); }
+                [rel drawAtPoint:NSMakePoint(kActivityW + 12, fy + 3) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
+                fy += 22;
             }
-            [rel drawAtPoint:NSMakePoint(kActivityW + 14, fy + 3)
-              withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: isActive ? fgColor : gutterFg}];
-            fy += 22.0;
+        } else if (self.sidebarMode == 1) {
+            [@"SEARCH" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            [bgColor setFill]; NSRectFill(NSMakeRect(kActivityW + 10, 32, kSidebarW - 20, 26));
+            if (self.wsSearchFocused) { [accentColor setFill]; NSRectFill(NSMakeRect(kActivityW + 10, 57, kSidebarW - 20, 1.5)); }
+            NSString *qt = self.wsQuery.length > 0 ? self.wsQuery : @"Click & type to search...";
+            [qt drawAtPoint:NSMakePoint(kActivityW + 16, 37) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: self.wsQuery.length > 0 ? fgColor : gutterFg}];
+            CGFloat ry = 66;
+            for (NSDictionary *r in self.wsResults) {
+                if (ry > H - kStatusH - 34) break;
+                [[NSString stringWithFormat:@"%@:%ld", r[@"file"], (long)[r[@"line"] integerValue] + 1] drawAtPoint:NSMakePoint(kActivityW + 12, ry) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+                [r[@"text"] drawInRect:NSMakeRect(kActivityW + 12, ry + 14, kSidebarW - 24, 16) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: gutterFg}];
+                ry += 34;
+            }
+        } else {
+            [@"SOURCE CONTROL" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            [statusColor setFill]; NSRectFill(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 24));
+            [@"Commit All Changes..." drawAtPoint:NSMakePoint(kActivityW + 36, 34) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
+            CGFloat gy = 64;
+            if (self.gitChanges.count == 0) {
+                [@"Working tree clean." drawAtPoint:NSMakePoint(kActivityW + 12, gy) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+            } else {
+                for (NSString *ch in self.gitChanges) {
+                    if (gy > H - kStatusH - 22) break;
+                    [ch drawAtPoint:NSMakePoint(kActivityW + 12, gy + 3) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+                    gy += 22;
+                }
+            }
         }
     }
 
-    // 4. Tab Bar
-    [sidebarColor setFill];
-    NSRectFill(NSMakeRect(edX, 0, W - edX, kTabH));
+    // Tab bar
+    [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, 0, W - edX, kTabH));
     int32_t activeIdx = dit_f102(self.tabMgr);
     CGFloat tx = edX;
     for (NSUInteger i = 0; i < self.tabs.count; i++) {
         DitTab *t = self.tabs[i];
         BOOL act = ((int32_t)i == activeIdx);
-        [(act ? bgColor : sidebarColor) setFill];
-        NSRectFill(NSMakeRect(tx, 0, kTabW, kTabH));
-        if (act) {
-            [accentColor setFill];
-            NSRectFill(NSMakeRect(tx, 0, kTabW, 2));
-        }
-        [borderColor setFill];
-        NSRectFill(NSMakeRect(tx + kTabW - 1, 0, 1, kTabH));
+        [(act ? bgColor : sidebarColor) setFill]; NSRectFill(NSMakeRect(tx, 0, kTabW, kTabH));
+        if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(tx, 0, kTabW, 2)); }
+        [borderColor setFill]; NSRectFill(NSMakeRect(tx + kTabW - 1, 0, 1, kTabH));
         NSString *lbl = dit_f81(t.ed) ? [NSString stringWithFormat:@"%@ ●", t.title] : t.title;
-        [lbl drawAtPoint:NSMakePoint(tx + 12, 9)
-          withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
-        if (self.tabs.count > 1) {
-            [@"×" drawAtPoint:NSMakePoint(tx + kTabW - 18, 8)
-               withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.0], NSForegroundColorAttributeName: gutterFg}];
-        }
+        [lbl drawAtPoint:NSMakePoint(tx + 12, 9) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
+        if (self.tabs.count > 1) [@"×" drawAtPoint:NSMakePoint(tx + kTabW - 18, 8) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.0], NSForegroundColorAttributeName: gutterFg}];
         tx += kTabW;
     }
-    [borderColor setFill];
-    NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
+    [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
 
-    // 5. Breadcrumb Bar
-    NSString *crumb = tab.title ? [NSString stringWithFormat:@"DitEditor  ›  %@", tab.title] : @"DitEditor";
-    [crumb drawAtPoint:NSMakePoint(edX + 14, kTabH + 4)
-        withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
-    [borderColor setFill];
-    NSRectFill(NSMakeRect(edX, kTabH + kCrumbH - 1, W - edX, 1));
+    // Breadcrumb
+    NSString *crumb = [NSString stringWithFormat:@"DitEditor  ›  %@%@", tab.title, self.splitEnabled ? @"   [Split View — Cmd+\\]" : @""];
+    [crumb drawAtPoint:NSMakePoint(edX + 14, kTabH + 4) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+    [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH - 1, W - edX, 1));
 
-    // 6. Editor Lines + Selection + Find Highlights (via pure-Dit dit_f58/f59/f33..f35)
-    int32_t totalLines = dit_f20(tab.buf);
-    int32_t curLine    = dit_f24(tab.buf);
-    int32_t curCol     = dit_f25(tab.buf);
-    BOOL hasSel        = dit_f33(tab.sel) != 0;
-    int32_t selStart   = hasSel ? dit_f34(tab.sel) : -1;
-    int32_t selEnd     = hasSel ? dit_f35(tab.sel) : -1;
-
-    CGFloat edTop      = kTabH + kCrumbH + 6;
-    CGFloat edH        = H - edTop - bottomH;
-    CGFloat edRight    = W - kMinimapW;
-    NSInteger visLines = MAX(1, (NSInteger)(edH / kLineH));
-
-    for (NSInteger r = 0; r < visLines; r++) {
-        int32_t lineIdx = (int32_t)(self.scrollLine + r);
-        if (lineIdx >= totalLines) break;
-        CGFloat y = edTop + r * kLineH;
-
-        if (lineIdx == curLine) {
-            [activeLineBg setFill];
-            NSRectFill(NSMakeRect(edX, y, edRight - edX, kLineH));
-        }
-
-        NSString *ln = [NSString stringWithFormat:@"%3d", lineIdx + 1];
-        [ln drawAtPoint:NSMakePoint(edX + 10, y + 2)
-         withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: (lineIdx == curLine) ? fgColor : gutterFg}];
-
-        int32_t ls = dit_f21(tab.buf, lineIdx);
-        int32_t le = dit_f22(tab.buf, lineIdx);
-        BOOL inComment = NO;
-        BOOL inString  = NO;
-        CGFloat cx = edX + kGutterW + 10;
-
-        for (int32_t p = ls; p < le; p++) {
-            if (hasSel && p >= selStart && p < selEnd) {
-                [selBg setFill];
-                NSRectFill(NSMakeRect(cx, y, charW + 0.5, kLineH));
-            } else if (self.findOpen && self.findQuery.length > 0) {
-                for (NSNumber *mn in self.findMatches) {
-                    int32_t mp = mn.intValue;
-                    if (p >= mp && p < mp + (int32_t)self.findQuery.length) {
-                        [findBg setFill];
-                        NSRectFill(NSMakeRect(cx, y, charW + 0.5, kLineH));
-                        break;
-                    }
-                }
-            }
-
-            int32_t ch = dit_f19(tab.buf, p);
-            if (ch < 0) break;
-            if (!inString && (ch == ';' || ch == '#')) inComment = YES;
-            NSColor *cc;
-            if (inComment) cc = colorFromRGB(dit_f59(4));
-            else if (inString) { cc = colorFromRGB(dit_f59(3)); if (ch == '"') inString = NO; }
-            else {
-                int32_t kind = dit_f58(ch);
-                if (ch == '"') inString = YES;
-                cc = (mode == 0) ? colorFromRGB(dit_f59(kind)) : fgColor;
-            }
-            NSString *s = [NSString stringWithFormat:@"%c", (char)ch];
-            [s drawAtPoint:NSMakePoint(cx, y + 2)
-            withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: cc}];
-            cx += charW;
-            if (cx > edRight - 8) break;
-        }
-
-        if (self.cursorVisible && lineIdx == curLine) {
-            CGFloat curX = edX + kGutterW + 10 + curCol * charW;
-            [accentColor setFill];
-            NSRectFill(NSMakeRect(curX, y + 1, 2.0, kLineH - 2));
-        }
+    // Editor pane(s) driven by pure-Dit dit_f115 layout_pane_w
+    CGFloat edTop = kTabH + kCrumbH + 6;
+    CGFloat edH = H - edTop - bottomH;
+    CGFloat edRight = W - kMinimapW;
+    CGFloat totalEdW = MAX(100, edRight - edX);
+    if (self.splitEnabled && self.tabs.count >= 2) {
+        CGFloat paneW = totalEdW / 2.0;
+        [self drawEditorPane:tab x:edX y:edTop w:paneW h:edH isPrimary:YES mode:mode];
+        [borderColor setFill]; NSRectFill(NSMakeRect(edX + paneW, kTabH + kCrumbH, 1, edH + 6));
+        [self drawEditorPane:[self secondaryTab] x:edX + paneW + 1 y:edTop w:paneW - 1 h:edH isPrimary:NO mode:mode];
+    } else {
+        [self drawEditorPane:tab x:edX y:edTop w:totalEdW h:edH isPrimary:YES mode:mode];
     }
 
-    // 7. Live Minimap
-    [bgColor setFill];
-    NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, kMinimapW, H - bottomH - kTabH - kCrumbH));
-    [borderColor setFill];
-    NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, 1, H - bottomH - kTabH - kCrumbH));
+    // Minimap
+    [bgColor setFill]; NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, kMinimapW, H - bottomH - kTabH - kCrumbH));
+    [borderColor setFill]; NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, 1, H - bottomH - kTabH - kCrumbH));
     CGFloat mmY = edTop;
+    int32_t totalLines = dit_f20(tab.buf);
     for (int32_t li = 0; li < totalLines && mmY < H - bottomH - 4; li++) {
-        int32_t ls = dit_f21(tab.buf, li);
-        int32_t le = dit_f22(tab.buf, li);
+        int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
         CGFloat bw = MIN(kMinimapW - 14, (le - ls) * 1.15);
         if (bw > 2) {
             int32_t fc = dit_f19(tab.buf, ls);
@@ -875,71 +1119,76 @@ static const CGFloat kLineH     = 20.0;
         mmY += 4.0;
     }
 
-    // 8. Find Bar Overlay (Cmd+F)
+    // Find & Replace Bar (Cmd+F / Cmd+H)
     if (self.findOpen) {
-        CGFloat fw = 280, fh = 32;
+        CGFloat fw = 320, fh = 60;
         NSRect fr = NSMakeRect(edRight - fw - 12, kTabH + kCrumbH + 6, fw, fh);
-        [sidebarColor setFill];
-        NSRectFill(fr);
-        [accentColor setFill];
-        NSRectFill(NSMakeRect(fr.origin.x, fr.origin.y, fw, 1.5));
-        NSString *fLabel = [NSString stringWithFormat:@"Find: %@_", self.findQuery];
-        [fLabel drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 8)
-             withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: fgColor}];
-        NSString *mInfo = self.findMatches.count > 0
-            ? [NSString stringWithFormat:@"%ld/%lu", (long)(self.findCurrent % (NSInteger)self.findMatches.count) + 1, (unsigned long)self.findMatches.count]
-            : @"0/0";
-        [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8)
-            withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+        [sidebarColor setFill]; NSRectFill(fr);
+        [accentColor setFill]; NSRectFill(NSMakeRect(fr.origin.x, fr.origin.y, fw, 1.5));
+        NSString *mInfo = self.findMatches.count > 0 ? [NSString stringWithFormat:@"%ld/%lu", (long)(self.findCurrent % (NSInteger)self.findMatches.count) + 1, (unsigned long)self.findMatches.count] : @"0/0";
+        [[NSString stringWithFormat:@"Find: %@%@", self.findQuery, !self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+        [[NSString stringWithFormat:@"Repl: %@%@", self.replaceQuery, self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        [@"Tab:switch  Cmd+↵:All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 134, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0], NSForegroundColorAttributeName: gutterFg}];
     }
 
-    // 9. Integrated Bottom Panel (TERMINAL / PROBLEMS / OUTPUT)
+    // Bottom panel
     if (self.panelOpen) {
         CGFloat py = H - bottomH;
-        [bgColor setFill];
-        NSRectFill(NSMakeRect(edX, py, W - edX, kPanelH));
-        [borderColor setFill];
-        NSRectFill(NSMakeRect(edX, py, W - edX, 1));
-
+        [bgColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, kPanelH));
+        [borderColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, 1));
         NSArray<NSString *> *ptabs = @[@"TERMINAL", @"PROBLEMS", @"OUTPUT"];
         CGFloat ptx = edX + 14;
         for (NSInteger i = 0; i < 3; i++) {
             BOOL act = (self.panelTab == i);
-            [ptabs[i] drawAtPoint:NSMakePoint(ptx, py + 7)
-                   withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
-            if (act) {
-                [accentColor setFill];
-                NSRectFill(NSMakeRect(ptx, py + 24, 62, 1.5));
-            }
+            [ptabs[i] drawAtPoint:NSMakePoint(ptx, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
+            if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(ptx, py + 24, 62, 1.5)); }
             ptx += 92;
         }
-        [@"▶ Run Check" drawAtPoint:NSMakePoint(W - 92, py + 7)
-                     withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+        [@">_ Run Cmd" drawAtPoint:NSMakePoint(W - 180, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+        [@"▶ Run Check" drawAtPoint:NSMakePoint(W - 92, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
 
         NSString *bodyText = self.terminalOutput;
         if (self.panelTab == 1) {
             int32_t pe = dit_f121(tab.buf), be = dit_f122(tab.buf), ce = dit_f123(tab.buf), te = dit_f124(tab.buf);
-            if (te == 0) {
-                bodyText = [NSString stringWithFormat:@"No problems detected in %@.\nAll brackets (), [], {} are balanced.", tab.title];
-            } else {
-                bodyText = [NSString stringWithFormat:@"%d problem(s) detected in %@:\n  • Unbalanced () : %d\n  • Unbalanced [] : %d\n  • Unbalanced {} : %d", te, tab.title, pe, be, ce];
-            }
+            bodyText = (te == 0)
+                ? [NSString stringWithFormat:@"No problems detected in %@.\nAll brackets (), [], {} are balanced.", tab.title]
+                : [NSString stringWithFormat:@"%d problem(s) in %@:\n  • Unbalanced () : %d\n  • Unbalanced [] : %d\n  • Unbalanced {} : %d", te, tab.title, pe, be, ce];
         }
-        [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42)
-              withAttributes:@{NSFontAttributeName: [NSFont fontWithName:@"Menlo" size:12.0] ?: codeFont,
-                               NSForegroundColorAttributeName: fgColor}];
+        [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
     }
 
-    // 10. Command Palette Overlay (Cmd+Shift+P, powered by pure-Dit dit_f140..f147)
+    // Quick Open modal (Cmd+P)
+    if (self.quickOpenVisible) {
+        CGFloat pw = 420, ph = 250;
+        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 14, pw, ph);
+        [sidebarColor setFill]; NSRectFill(pr);
+        [accentColor setFill]; NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
+        [[NSString stringWithFormat:@"Quick Open: %@_", self.quickOpenQuery] drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
+        CGFloat iy = pr.origin.y + 38;
+        for (NSInteger i = 0; i < MIN(8, (NSInteger)self.quickOpenItems.count); i++) {
+            if (i == self.quickOpenSel) { [statusColor setFill]; NSRectFill(NSMakeRect(pr.origin.x + 4, iy - 2, pw - 8, 24)); }
+            [self.quickOpenItems[i] drawAtPoint:NSMakePoint(pr.origin.x + 14, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: (i == self.quickOpenSel) ? [NSColor whiteColor] : fgColor}];
+            iy += 25;
+        }
+    }
+
+    // Go to Line modal (Ctrl+G)
+    if (self.gotoLineVisible) {
+        CGFloat pw = 280, ph = 42;
+        NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 18, pw, ph);
+        [sidebarColor setFill]; NSRectFill(pr);
+        [accentColor setFill]; NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
+        [[NSString stringWithFormat:@"Go to Line: %@_  (Enter)", self.gotoLineQuery] drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 12) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
+    }
+
+    // Command Palette modal (Cmd+Shift+P, pure-Dit dit_f140..f147)
     if (dit_f141(self.palette)) {
         CGFloat pw = 420, ph = 200;
         NSRect pr = NSMakeRect((W - pw) / 2, kTabH + 14, pw, ph);
-        [sidebarColor setFill];
-        NSRectFill(pr);
-        [accentColor setFill];
-        NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
-        [@"Command Palette  (↑/↓, Enter, Esc)" drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 10)
-                                            withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
+        [sidebarColor setFill]; NSRectFill(pr);
+        [accentColor setFill]; NSRectFill(NSMakeRect(pr.origin.x, pr.origin.y, pw, 2));
+        [@"Command Palette  (↑/↓, Enter, Esc)" drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
         NSArray<NSString *> *cmds = @[
             @"File: Save Active File               Cmd+S",
             @"Edit: Undo                           Cmd+Z",
@@ -951,29 +1200,20 @@ static const CGFloat kLineH     = 20.0;
         int32_t selIdx = dit_f143(self.palette);
         CGFloat iy = pr.origin.y + 38;
         for (NSInteger i = 0; i < (NSInteger)cmds.count; i++) {
-            if ((int32_t)i == selIdx) {
-                [statusColor setFill];
-                NSRectFill(NSMakeRect(pr.origin.x + 4, iy - 2, pw - 8, 24));
-            }
-            [cmds[i] drawAtPoint:NSMakePoint(pr.origin.x + 14, iy + 2)
-                  withAttributes:@{NSFontAttributeName: [NSFont fontWithName:@"Menlo" size:11.5] ?: uiFont,
-                                   NSForegroundColorAttributeName: ((int32_t)i == selIdx) ? [NSColor whiteColor] : fgColor}];
+            if ((int32_t)i == selIdx) { [statusColor setFill]; NSRectFill(NSMakeRect(pr.origin.x + 4, iy - 2, pw - 8, 24)); }
+            [cmds[i] drawAtPoint:NSMakePoint(pr.origin.x + 14, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: ((int32_t)i == selIdx) ? [NSColor whiteColor] : fgColor}];
             iy += 25;
         }
     }
 
-    // 11. VS Code Blue Status Bar (#007ACC)
-    [statusColor setFill];
-    NSRectFill(NSMakeRect(0, H - kStatusH, W, kStatusH));
+    // Status Bar
+    [statusColor setFill]; NSRectFill(NSMakeRect(0, H - kStatusH, W, kStatusH));
     int32_t errs = dit_f124(tab.buf);
     int32_t bytes = dit_f14(tab.buf);
-    NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium],
-                              NSForegroundColorAttributeName: [NSColor whiteColor]};
-    NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ main    ⊗ %d  |  Tabs %d/%d", errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr)];
+    NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium], NSForegroundColorAttributeName: [NSColor whiteColor]};
+    NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.splitEnabled ? @"  |  Split" : @""];
     [leftStatus drawAtPoint:NSMakePoint(8, H - kStatusH + 4) withAttributes:stAttrs];
-
-    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@   Pure Dit  ",
-                             curLine + 1, curCol + 1, bytes, mode == 0 ? @"Dark+" : @"Light+"];
+    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];
     [rightStatus drawAtPoint:NSMakePoint(W - rs.width - 10, H - kStatusH + 4) withAttributes:stAttrs];
 }
@@ -987,26 +1227,20 @@ static const CGFloat kLineH     = 20.0;
 
 @implementation DitAppDelegate
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
-    NSRect frame = NSMakeRect(0, 0, 1140, 720);
+    NSRect frame = NSMakeRect(0, 0, 1200, 750);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                               NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    self.window = [[NSWindow alloc] initWithContentRect:frame
-                                              styleMask:style
-                                                backing:NSBackingStoreBuffered
-                                                  defer:NO];
+    self.window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     self.window.title = @"DitEditor — Pure Dit Code Editor";
     self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     [self.window center];
-
     self.editorView = [[DitEditorView alloc] initWithFrame:frame];
     self.window.contentView = self.editorView;
     [self.window makeKeyAndOrderFront:nil];
     [self.window makeFirstResponder:self.editorView];
     [NSApp activateIgnoringOtherApps:YES];
 }
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
-    return YES;
-}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
 @end
 
 int main(int argc, const char *argv[]) {
