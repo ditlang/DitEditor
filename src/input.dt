@@ -1,0 +1,35 @@
+;; DitEditor / src/input.dt
+;; Keyboard event & VT100/ANSI escape decoder (maps bytes -> editor commands)
+;; Key constants:
+;;   Ctrl+B (2)  = toggle sidebar (cmd 9)
+;;   Ctrl+L (12) = toggle theme (cmd 8)
+;;   Ctrl+Q (17) = quit (event -1)
+;;   Ctrl+S (19) = save (cmd 7)
+;;   Ctrl+Y (25) = redo (cmd 6)
+;;   Ctrl+Z (26) = undo (cmd 5)
+;;   Ctrl+A (1)  = Home (cmd 10)
+;;   Ctrl+E (5)  = End (cmd 11)
+;;   Backspace (127 or 8) = delete char (cmd 2)
+;;   Enter (13 or 10)     = insert '\n' (cmd 1, arg 10)
+;;   Printable (32..126)  = insert char (cmd 1, arg ch)
+;;   ESC [ C / D / H / F  = Right (4) / Left (3) / Home (10) / End (11)
+;; Function IDs: f130..f134
+u src/command.dt
+
+;; f130: key_to_cmd(ch) -> maps single byte to command ID (0=noop, -1=quit)
+f130 i>i ~ = 0 #17 #-1 ~ = 0 #19 #7 ~ = 0 #26 #5 ~ = 0 #25 #6 ~ = 0 #2 #9 ~ = 0 #12 #8 ~ = 0 #1 #10 ~ = 0 #5 #11 ~ = 0 #127 #2 ~ = 0 #8 #2 ~ = 0 #13 #1 ~ = 0 #10 #1 ~ > 0 #31 ~ < 0 #127 #1 #0 #0
+
+;; f131: key_to_arg(ch) -> maps byte to command argument ('\r' -> '\n')
+f131 i>i ~ = 0 #13 #10 0
+
+;; f132: esc_final_to_cmd(final_ch) -> maps VT100 'ESC [ <ch>' to command ID
+f132 i>i ~ = 0 #68 #3 ~ = 0 #67 #4 ~ = 0 #72 #10 ~ = 0 #70 #11 #0
+
+;; f133: input_apply_byte(ed, ch) -> applies single keystroke, returns 0 on quit, 1 otherwise
+f133 ii>i S L2 c130 1 ~ = 2 #-1 #0 S ~ > 2 #0 c87 0 2 c131 1 #0 #1
+
+;; f134: input_step_esc(ed) -> handles VT100 'ESC [ <final>' sequence, returns 1
+f134 i>i@i S L1 q ~ = 1 #91 S L2 q S L3 c132 2 ~ > 3 #0 S c87 0 3 #0 #1 #1 #1
+
+;; f135: input_step_stdin(ed) -> reads 1 byte (or ESC sequence) from stdin, returns 1 to continue, 0 to quit
+f135 i>i@i S L1 q ~ < 1 #0 #0 ~ = 1 #27 c134 0 c133 0 1

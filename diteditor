@@ -31,14 +31,21 @@ DitEditor Modules (src/):
   search.dt   Find char fwd/back, word boundaries, bracket matching
   theme.dt    VS Code Dark+ / Light+ semantic color tokens
   command.dt  Editor state & command palette dispatcher
-  render.dt   Pure-Dit ANSI terminal renderer (zero C/ncurses)
+  tabs.dt     Multi-tab buffer manager (open/close/switch/cycle)
+  layout.dt   Split pane geometry & scrollbar calculations
+  diag.dt     Diagnostics & bracket balance checker
+  input.dt    Keyboard & VT100/ANSI escape decoder (stdin)
+  palette.dt  Command palette state, navigation & dispatch
+  fs.dt       Buffer <-> stdout/stdin I/O helpers
+  render.dt   Pure-Dit ANSI terminal renderer (tabs, sidebar, palette, status)
 
 Examples:
-  demo        examples/demo.dt   Standalone colorized ANSI editor demo
+  demo         examples/demo.dt         Full-feature ANSI editor showcase
+  interactive  examples/interactive.dt  Live stdin-driven editing session
 EOF
     ;;
   check)
-    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/render.dt examples/demo.dt tests/core_test.dt; do
+    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/tabs.dt src/layout.dt src/diag.dt src/input.dt src/palette.dt src/fs.dt src/render.dt examples/demo.dt examples/interactive.dt tests/core_test.dt; do
       echo "checking $f"
       "$DIT_BIN" check "$f"
     done
@@ -49,31 +56,42 @@ EOF
   run)
     "$DIT_BIN" run examples/demo.dt
     ;;
+  interactive)
+    "$DIT_BIN" run examples/interactive.dt
+    ;;
   build)
-    OUT="${1:-build/diteditor}"
+    TARGET="${1:-demo}"
+    OUT="${2:-build/diteditor}"
+    SRC="examples/${TARGET}.dt"
+    if [ ! -f "$SRC" ]; then
+      SRC="$TARGET"
+    fi
     mkdir -p "$(dirname "$OUT")"
-    "$DIT_BIN" build examples/demo.dt "$OUT"
+    "$DIT_BIN" build "$SRC" "$OUT"
     ls -lh "$OUT"
     ;;
   bench)
     mkdir -p build
-    BIN="build/diteditor"
-    "$DIT_BIN" build examples/demo.dt "$BIN"
-    SIZE=$(wc -c < "$BIN" | tr -d ' ')
-    echo "[diteditor] binary=${SIZE} bytes"
-    /usr/bin/time -p "$BIN" > /dev/null
+    for app in demo interactive; do
+      BIN="build/diteditor-${app}"
+      "$DIT_BIN" build "examples/${app}.dt" "$BIN"
+      SIZE=$(wc -c < "$BIN" | tr -d ' ')
+      echo "[diteditor-${app}] binary=${SIZE} bytes"
+    done
+    /usr/bin/time -p build/diteditor-demo > /dev/null
     ;;
   help|*)
     cat <<'EOF'
 DitEditor CLI (pure Dit VS Code alternative)
 
 Usage:
-  ./diteditor list         List core modules and examples
-  ./diteditor check        Type & effect check all .dt modules, examples, and tests
-  ./diteditor test         Run deterministic pure-Dit assertion suite
-  ./diteditor run          Run the standalone ANSI editor demo
-  ./diteditor build [out]  Compile standalone native binary
-  ./diteditor bench        Print binary size and render timing
+  ./diteditor list                   List core modules and examples
+  ./diteditor check                  Type & effect check all 18 .dt files
+  ./diteditor test                   Run deterministic pure-Dit assertion suite
+  ./diteditor run                    Run the full-feature ANSI editor demo
+  ./diteditor interactive            Run stdin-driven interactive editing session
+  ./diteditor build [app] [out]      Compile demo/interactive to native binary
+  ./diteditor bench                  Print binary sizes and render timing
 
 Env:
   DIT=/path/to/dit   Override path to the Dit compiler binary

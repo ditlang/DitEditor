@@ -1,0 +1,32 @@
+;; DitEditor / src/layout.dt
+;; Split pane geometry & scrollbar calculations (pure fixed-point integers)
+;; Layout at geo ptr:
+;;   [0] = total_w (terminal columns)
+;;   [1] = total_h (terminal rows)
+;;   [2] = sidebar_w (columns when open)
+;;   [3] = split_mode (0=single, 1=vertical split, 2=horizontal split)
+;; Function IDs: f110..f117
+
+;; f110: layout_new(total_w, total_h, sidebar_w) -> allocates layout struct
+f110 iii>i S L3 H#4 S [ 3 0 S [ + 3 #1 1 S [ + 3 #2 2 S [ + 3 #3 #0 3
+
+;; f111: layout_set_split(geo, mode) -> 0=single, 1=vsplit, 2=hsplit
+f111 ii>i S [ + 0 #3 1 1
+
+;; f112: layout_editor_x(geo, sidebar_open) -> starting column of editor pane
+f112 ii>i ~ = 1 #1 ] + 0 #2 #0
+
+;; f113: layout_editor_w(geo, sidebar_open) -> total width available for editor pane(s)
+f113 ii>i S L2 - ] 0 c112 0 1 ~ > 2 #0 2 #0
+
+;; f114: layout_editor_h(geo) -> rows available for editor (excludes tab bar + status bar)
+f114 i>i S L1 - ] + 0 #1 #2 ~ > 1 #0 1 #0
+
+;; f115: layout_pane_w(geo, sidebar_open) -> width of one pane (halved in vsplit)
+f115 ii>i S L2 c113 0 1 ~ = ] + 0 #3 #1 / 2 #2 2
+
+;; f116: layout_pane_h(geo) -> height of one pane (halved in hsplit)
+f116 i>i S L1 c114 0 ~ = ] + 0 #3 #2 / 1 #2 1
+
+;; f117: layout_scrollbar_pos(top_line, total_lines, vp_h) -> thumb row (0..vp_h-1)
+f117 iii>i ~ < 1 #1 #0 S L3 * 0 2 S L4 / 3 1 ~ < 4 2 4 - 2 #1

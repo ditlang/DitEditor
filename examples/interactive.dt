@@ -1,0 +1,18 @@
+;; DitEditor / examples/interactive.dt
+;; Interactive stdin-driven DitEditor session (zero C, zero ncurses)
+;; Reads ASCII bytes, Ctrl shortcuts (Ctrl+S/Z/Y/B/L/Q), and VT100 arrows
+;; from stdin, applies them to the live gap buffer, and renders the frame.
+u src/buffer.dt
+u src/lines.dt
+u src/cursor.dt
+u src/undo.dt
+u src/syntax.dt
+u src/theme.dt
+u src/command.dt
+u src/tabs.dt
+u src/diag.dt
+u src/palette.dt
+u src/render.dt
+u src/input.dt
+
+f0 >v@i S L0 c10 #1024 S L1 c40 #256 S L2 c30 S L3 c37 #24 #80 S L4 c80 0 1 2 3 S L5 c100 #4 S L6 c140 #6 S c103 5 4 S L7 #1 S W > 7 #0 L7 c135 4 c99 4 5 6

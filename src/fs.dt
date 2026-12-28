@@ -1,0 +1,10 @@
+;; DitEditor / src/fs.dt
+;; Pure-Dit buffer I/O helpers (stream buffer <-> stdout/stdin)
+;; Function IDs: f148..f149
+u src/buffer.dt
+
+;; f148: buf_dump_stdout(buf) -> writes entire buffer contents to stdout
+f148 i>v@i S L1 c14 0 S L2 #0 S W < 2 1 S w c19 0 2 L2 + 2 #1 P""
+
+;; f149: buf_load_stdin(buf, max_bytes) -> reads up to max_bytes from stdin into buffer, returns bytes read
+f149 ii>i@i S L2 #0 S L3 #1 S W > 3 #0 S L4 q S L3 ~ < 4 #0 #0 ~ < 2 1 #1 #0 S ~ = 3 #1 c15 0 4 #0 L2 ~ = 3 #1 + 2 #1 2 2

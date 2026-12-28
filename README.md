@@ -2,9 +2,9 @@
 
 An ultra-compact, deterministic code editor — designed as a lightweight alternative to **Visual Studio Code** — written **purely in [Dit](https://github.com/ditlang/Dit)**.
 
-Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of JavaScript, **DitEditor** compiles its gap buffer, line index, selection/viewport state, undo/redo stack, syntax lexer, search/bracket matcher, command dispatcher, theme tokens, and ANSI terminal renderer straight into a standalone native binary (**~17–36 KB**) with zero C, zero ncurses, and zero external runtime dependencies.
+Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of JavaScript, **DitEditor** compiles its gap buffer, line index, selection/viewport state, undo/redo stack, syntax lexer, search/bracket matcher, multi-tab manager, split-pane layout, bracket diagnostics, VT100 keyboard decoder, command palette, file I/O helpers, theme tokens, and ANSI terminal renderer straight into a standalone native binary (**~36–37 KB**) with zero C, zero ncurses, and zero external runtime dependencies.
 
-## Architecture
+## Features & Modules (`src/`)
 
 - **`src/buffer.dt`** (`f10..f19`): Heap-backed gap buffer (`buf_new`, `buf_cap`, `buf_gap_start`, `buf_gap_end`, `buf_len`, `buf_insert_char`, `buf_delete_char`, `buf_move_left`, `buf_move_right`, `buf_char_at`).
 - **`src/lines.dt`** (`f20..f27`): Line index & navigation (`line_count`, `line_start`, `line_end`, `line_len`, `cursor_line`, `cursor_col`, `buf_move_to`, `line_is_empty`).
@@ -14,39 +14,55 @@ Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of Ja
 - **`src/search.dt`** (`f60..f67`): Forward/backward char search, occurrence counting, word boundaries, and nested bracket matching (`()`, `[]`, `{}`).
 - **`src/theme.dt`** (`f70..f77`): Semantic **Dark+** and **Light+** color tokens (`0x00RRGGBB`).
 - **`src/command.dt`** (`f80..f87`): Editor state & command palette dispatcher (insert, backspace, arrows, undo, redo, save, toggle theme, toggle sidebar, Home/End).
-- **`src/render.dt`** (`f90..f97`): Pure-Dit ANSI terminal renderer with line-number gutter, cursor highlight, syntax coloring, tab bar, and VS Code-style status bar.
+- **`src/tabs.dt`** (`f100..f108`): Multi-tab buffer manager (`tabs_new`, `tabs_count`, `tabs_active_idx`, `tabs_open`, `tabs_get`, `tabs_active`, `tabs_switch`, `tabs_next`, `tabs_close`).
+- **`src/layout.dt`** (`f110..f117`): Split-pane geometry (`single`, `vsplit`, `hsplit`), sidebar width calculation, and scrollbar thumb positioning.
+- **`src/diag.dt`** (`f120..f125`): Code diagnostics & bracket balance checker (`()`, `[]`, `{}`).
+- **`src/input.dt`** (`f130..f135`): Keyboard & VT100/ANSI escape decoder (`Ctrl+S` save, `Ctrl+Z` undo, `Ctrl+Y` redo, `Ctrl+B` sidebar, `Ctrl+L` theme, `Ctrl+A/E` Home/End, `Ctrl+Q` quit, `ESC [ C/D/H/F` arrows/Home/End).
+- **`src/palette.dt`** (`f140..f147`): Command palette state, up/down wrap navigation, and action dispatch.
+- **`src/fs.dt`** (`f148..f149`): Buffer ↔ stdout/stdin streaming helpers.
+- **`src/render.dt`** (`f90..f99`): Pure-Dit ANSI terminal renderer with multi-tab bar, sidebar explorer panel, command palette overlay, syntax-highlighted lines, cursor, diagnostics count, and VS Code-style status bar.
 
 ## DitEditor vs Visual Studio Code
 
 | | Visual Studio Code | DitEditor |
 | --- | --- | --- |
 | Authoring language | TypeScript / JS | Pure [Dit](https://github.com/ditlang/Dit) (`.dt`) |
-| Runtime | Electron (Chromium + Node.js) | None — standalone native binary (**~17–36 KB**) |
+| Runtime | Electron (Chromium + Node.js) | None — standalone native binary (**~36–37 KB**) |
 | Terminal/UI deps | DOM / Canvas / CSS | Pure-Dit ANSI renderer (`w`/`P`, zero C/ncurses) |
 | Type & effect checking | TypeScript | Built-in `dit check` (`@i` effect enforcement) |
-| Current status | Production | Early alpha (core editor engine + ANSI demo) |
+| Current status | Production | Early alpha (15 core modules + interactive stdin mode) |
 
 ## Quickstart
 
 Requires the [Dit](https://github.com/ditlang/Dit) compiler (`dit` on `PATH`, at `../Dit/dit`, or via `DIT=/path/to/dit`).
 
 ```sh
-./diteditor list         # List core modules and examples
-./diteditor check        # Type & effect check all 11 .dt files
-./diteditor test         # Run 68/68 deterministic assertions
-./diteditor run          # Run the standalone ANSI editor demo
-./diteditor build        # Compile standalone native binary to build/diteditor
-./diteditor bench        # Print binary size and render timing
+./diteditor list                   # List core modules and examples
+./diteditor check                  # Type & effect check all 18 .dt files
+./diteditor test                   # Run 114/114 deterministic assertions
+./diteditor run                    # Run the full-feature ANSI editor demo
+./diteditor interactive            # Run stdin-driven interactive editing session
+./diteditor build demo             # Compile demo to build/diteditor
+./diteditor build interactive      # Compile interactive binary
+./diteditor bench                  # Print binary sizes and render timing
 ```
+
+### Pipe Keystrokes Into Interactive Mode
+
+```sh
+printf 'f0 >v@i P"Hello"\n# DitEditor!\x13\x11' | ./build/diteditor-interactive
+```
+
+Shortcuts: `Ctrl+S` Save · `Ctrl+Z` Undo · `Ctrl+Y` Redo · `Ctrl+B` Sidebar · `Ctrl+L` Theme · `Ctrl+A`/`Ctrl+E` Home/End · `ESC [ C/D/H/F` Arrows/Home/End · `Ctrl+Q` Quit.
 
 ## Roadmap
 
 - [x] Gap buffer, line index, selection, viewport, undo/redo, syntax lexer, search, bracket matching, Dark+/Light+ themes, command dispatcher, and ANSI renderer in pure Dit
-- [x] Standalone demo (`examples/demo.dt`) rendering syntax-highlighted buffer with gutter and status bar
-- [x] 68/68 deterministic unit assertions (`tests/core_test.dt`)
-- [ ] Interactive raw-mode keyboard event loop (VT100 key decoding via `q`)
-- [ ] File open / save directly via Dit `@f` effects
-- [ ] Multi-tab buffer manager & split pane layout
+- [x] Multi-tab manager (`src/tabs.dt`), split-pane layout (`src/layout.dt`), bracket diagnostics (`src/diag.dt`), command palette (`src/palette.dt`), and I/O helpers (`src/fs.dt`)
+- [x] Keyboard & VT100/ANSI escape decoder (`src/input.dt`) + interactive stdin session (`examples/interactive.dt`)
+- [x] 114/114 deterministic unit assertions (`tests/core_test.dt`)
+- [ ] Live terminal raw-mode host (no external `stty` needed)
+- [ ] Direct file open/save via Dit `@f` effects with CLI path arguments
 - [ ] Native GUI host bridge via [DitNative](https://github.com/ditlang/DitNative) & `dit llvm --lib`
 
 ## License

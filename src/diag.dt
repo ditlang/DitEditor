@@ -1,0 +1,23 @@
+;; DitEditor / src/diag.dt
+;; Deterministic code diagnostics & bracket balance checker
+;; Checks (), [], {} balance across a DitEditor gap buffer and reports error count
+;; Function IDs: f120..f125
+u src/buffer.dt
+
+;; f120: diag_count_diff(buf, open_ch, close_ch) -> abs(count(open) - count(close))
+f120 iii>i S L3 c14 0 S L4 #0 S L5 #0 S L6 #0 S W < 4 3 S L7 c19 0 4 S L5 ~ = 7 1 + 5 #1 5 S L6 ~ = 7 2 + 6 #1 6 L4 + 4 #1 S L7 - 5 6 ~ < 7 #0 - #0 7 7
+
+;; f121: diag_paren_errors(buf) -> unbalanced '(' / ')' count
+f121 i>i c120 0 #40 #41
+
+;; f122: diag_bracket_errors(buf) -> unbalanced '[' / ']' count
+f122 i>i c120 0 #91 #93
+
+;; f123: diag_brace_errors(buf) -> unbalanced '{' / '}' count
+f123 i>i c120 0 #123 #125
+
+;; f124: diag_total_errors(buf) -> sum of all bracket balance errors
+f124 i>i + + c121 0 c122 0 c123 0
+
+;; f125: diag_is_clean(buf) -> 1 if zero errors, 0 otherwise
+f125 i>i ~ = c124 0 #0 #1 #0

@@ -1,7 +1,8 @@
 ;; DitEditor / examples/demo.dt
-;; Standalone pure-Dit VS Code alternative demo
-;; Loads sample Dit source into a gap buffer, performs live edits + undo/redo,
-;; classifies syntax tokens, and renders a colorized ANSI editor frame.
+;; Full-feature pure-Dit VS Code alternative demo
+;; Showcases: gap buffer, live edits, undo/redo, multi-tab manager,
+;; sidebar explorer, bracket diagnostics, command palette overlay,
+;; syntax highlighting, cursor movement, and VS Code-style status bar.
 u src/buffer.dt
 u src/lines.dt
 u src/cursor.dt
@@ -9,9 +10,12 @@ u src/undo.dt
 u src/syntax.dt
 u src/theme.dt
 u src/command.dt
+u src/tabs.dt
+u src/diag.dt
+u src/palette.dt
 u src/render.dt
 
-;; f100: push_str_hello(ed) -> inserts "f0 >v@i P\"Hi\"\n# Dit!\n"
-f100 i>v@i S c87 0 #1 #102 S c87 0 #1 #48 S c87 0 #1 #32 S c87 0 #1 #62 S c87 0 #1 #118 S c87 0 #1 #64 S c87 0 #1 #105 S c87 0 #1 #32 S c87 0 #1 #80 S c87 0 #1 #34 S c87 0 #1 #72 S c87 0 #1 #105 S c87 0 #1 #34 S c87 0 #1 #10 S c87 0 #1 #35 S c87 0 #1 #32 S c87 0 #1 #68 S c87 0 #1 #105 S c87 0 #1 #116 S c87 0 #1 #33 c87 0 #1 #10
+;; f160: push_str_hello(ed) -> inserts "f0 >v@i P\"Hi\"\n# Dit!\n"
+f160 i>v@i S c87 0 #1 #102 S c87 0 #1 #48 S c87 0 #1 #32 S c87 0 #1 #62 S c87 0 #1 #118 S c87 0 #1 #64 S c87 0 #1 #105 S c87 0 #1 #32 S c87 0 #1 #80 S c87 0 #1 #34 S c87 0 #1 #72 S c87 0 #1 #105 S c87 0 #1 #34 S c87 0 #1 #10 S c87 0 #1 #35 S c87 0 #1 #32 S c87 0 #1 #68 S c87 0 #1 #105 S c87 0 #1 #116 S c87 0 #1 #33 c87 0 #1 #10
 
-f0 >v@i S L0 c10 #128 S L1 c40 #64 S L2 c30 S L3 c37 #20 #80 S L4 c80 0 1 2 3 S c100 4 S c87 4 #3 #0 S c87 4 #3 #0 S c87 4 #7 #0 c97 4
+f0 >v@i S L0 c10 #128 S L1 c40 #64 S L2 c30 S L3 c37 #20 #80 S L4 c80 0 1 2 3 S L5 c100 #8 S L6 c140 #6 S c103 5 4 S c103 5 4 S c106 5 #0 S c160 4 S c87 4 #3 #0 S c87 4 #3 #0 S c87 4 #7 #0 S c142 6 S c144 6 c99 4 5 6
