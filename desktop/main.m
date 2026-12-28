@@ -1128,6 +1128,107 @@ static const CGFloat kLineH     = 21.0;
     [self setNeedsDisplay:YES];
 }
 
+- (void)showCallHierarchyUnderCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *tok = [self wordAtPos:dit_f12(tab.buf) inTab:tab startOut:nil endOut:nil];
+    if (tok.length == 0) return;
+    NSString *fn = ([tok hasPrefix:@"c"] && tok.length > 1) ? [@"f" stringByAppendingString:[tok substringFromIndex:1]] : tok;
+    NSString *callTok = ([fn hasPrefix:@"f"] && fn.length > 1) ? [@"c" stringByAppendingString:[fn substringFromIndex:1]] : tok;
+    NSString *all = [self bufferText:tab.buf];
+    NSMutableArray<NSString *> *outgoing = [NSMutableArray array];
+    for (NSString *ln in [all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        if ([ln hasPrefix:[fn stringByAppendingString:@" "]]) {
+            NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"\\bc[0-9]+\\b" options:0 error:nil];
+            for (NSTextCheckingResult *m in [rx matchesInString:ln options:0 range:NSMakeRange(0, ln.length)]) {
+                NSString *c = [ln substringWithRange:m.range];
+                if (![outgoing containsObject:c]) [outgoing addObject:c];
+            }
+            break;
+        }
+    }
+    NSMutableArray<NSString *> *incoming = [NSMutableArray array];
+    for (NSString *rel in self.explorerFiles) {
+        NSString *content = [NSString stringWithContentsOfFile:[self.workspaceDir stringByAppendingPathComponent:rel] encoding:NSUTF8StringEncoding error:nil];
+        if (!content) continue;
+        NSArray<NSString *> *lines = [content componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+        for (NSUInteger i = 0; i < lines.count; i++) {
+            if ([lines[i] containsString:[callTok stringByAppendingString:@" "]]) {
+                [incoming addObject:[NSString stringWithFormat:@"  ← %@:%lu", rel, (unsigned long)(i + 1)]];
+                if (incoming.count >= 12) break;
+            }
+        }
+    }
+    self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = NO;
+    self.terminalOutput = [NSString stringWithFormat:@"Call Hierarchy for %@:\n  Outgoing calls: %@\n  Incoming callers (%lu):\n%@\n",
+                           fn,
+                           outgoing.count > 0 ? [outgoing componentsJoinedByString:@", "] : @"(none)",
+                           (unsigned long)incoming.count,
+                           incoming.count > 0 ? [incoming componentsJoinedByString:@"\n"] : @"  (none)"];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)closeOtherTabs {
+    DitTab *active = [self activeTab];
+    if (!active) return;
+    for (NSInteger i = (NSInteger)self.tabs.count - 1; i >= 0; i--) {
+        DitTab *t = self.tabs[(NSUInteger)i];
+        if (t != active && !t.pinned) {
+            [self.tabs removeObjectAtIndex:(NSUInteger)i];
+            dit_f108(self.tabMgr, (int32_t)i);
+        }
+    }
+    [self updateWindowTitle];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)rightMouseDown:(NSEvent *)event {
+    [[self window] makeFirstResponder:self];
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSMenu *m = [[NSMenu alloc] initWithTitle:@"Context"];
+    if (p.y < kTabH) {
+        [m addItemWithTitle:(tab.pinned ? @"Unpin Tab (Opt+P)" : @"Pin Tab (Opt+P)") action:@selector(ctxAction:) keyEquivalent:@""].tag = 10;
+        [m addItemWithTitle:@"Close Tab (Cmd+W)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 11;
+        [m addItemWithTitle:@"Close Other Tabs" action:@selector(ctxAction:) keyEquivalent:@""].tag = 12;
+    } else {
+        [m addItemWithTitle:@"Go to Definition (F12)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 1;
+        [m addItemWithTitle:@"Peek Definition (Opt+F12)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 2;
+        [m addItemWithTitle:@"Find All References (Shift+F12)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 3;
+        [m addItemWithTitle:@"Call Hierarchy (Shift+Opt+H)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 4;
+        [m addItem:[NSMenuItem separatorItem]];
+        [m addItemWithTitle:@"Rename Symbol (F2)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 5;
+        [m addItemWithTitle:@"Toggle Line Comment (Cmd+/)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 6;
+        [m addItemWithTitle:@"Format Document (Shift+Opt+F)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 7;
+        [m addItem:[NSMenuItem separatorItem]];
+        [m addItemWithTitle:@"Select All (Cmd+A)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 8;
+        [m addItemWithTitle:@"Git Diff (Opt+D)" action:@selector(ctxAction:) keyEquivalent:@""].tag = 9;
+    }
+    for (NSMenuItem *it in m.itemArray) if (it.action) it.target = self;
+    [NSMenu popUpContextMenu:m withEvent:event forView:self];
+}
+
+- (void)ctxAction:(NSMenuItem *)sender {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    switch (sender.tag) {
+        case 1: [self goToDefinitionUnderCursor]; break;
+        case 2: [self peekDefinitionUnderCursor]; break;
+        case 3: [self findAllReferencesUnderCursor]; break;
+        case 4: [self showCallHierarchyUnderCursor]; break;
+        case 5: [self renameSymbolUnderCursor]; break;
+        case 6: [self toggleLineComment]; break;
+        case 7: [self formatActiveDocument]; break;
+        case 8: dit_f31(tab.sel, 0, dit_f14(tab.buf)); [self setNeedsDisplay:YES]; break;
+        case 9: [self openColoredDiffForActiveFile]; break;
+        case 10: tab.pinned = !tab.pinned; [self setNeedsDisplay:YES]; break;
+        case 11: [self closeActiveTab]; break;
+        case 12: [self closeOtherTabs]; break;
+        default: break;
+    }
+}
+
 - (void)formatActiveDocument {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -1617,6 +1718,7 @@ static const CGFloat kLineH     = 21.0;
         if ([chars isEqualToString:@"c"]) { self.centeredLayout = !self.centeredLayout; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"r"]) { self.findRegex = !self.findRegex; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { [self formatActiveDocument]; return; }
+        if ([chars isEqualToString:@"h"] && (mods & NSEventModifierFlagShift)) { [self showCallHierarchyUnderCursor]; return; }
         if (keyCode == 126) { (mods & NSEventModifierFlagShift) ? [self duplicateCurrentLine] : [self moveCurrentLine:-1]; return; }
         if (keyCode == 125) { (mods & NSEventModifierFlagShift) ? [self duplicateCurrentLine] : [self moveCurrentLine:1]; return; }
         if (keyCode == 111) { [self peekDefinitionUnderCursor]; return; }
@@ -2047,6 +2149,15 @@ static const CGFloat kLineH     = 21.0;
 
         // Pure-Dit code folding chevron (dit_f191 / dit_f193)
         int32_t lstart = dit_f21(tab.buf, li), lend = dit_f22(tab.buf, li);
+        // Subtle vertical indent guides (every tabSize columns)
+        if (lstart < lend) {
+            int32_t lead = 0;
+            while (lstart + lead < lend && dit_f19(tab.buf, lstart + lead) == ' ') lead++;
+            [colorFromRGB(mode == 0 ? 0x2F2F33 : 0xE0E0E0) setFill];
+            for (int32_t gi = (int32_t)self.tabSize; gi < lead; gi += (int32_t)self.tabSize) {
+                NSRectFill(NSMakeRect(px + kGutterW + 8 + gi * charW, y, 1.0, kLineH));
+            }
+        }
         int32_t ch0 = (lstart < lend) ? dit_f19(tab.buf, lstart) : 0;
         int32_t ch1 = (lstart + 1 < lend) ? dit_f19(tab.buf, lstart + 1) : 0;
         if (dit_f193(ch0, ch1)) {
@@ -2636,7 +2747,7 @@ static const CGFloat kLineH     = 21.0;
     NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium], NSForegroundColorAttributeName: [NSColor whiteColor]};
     NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d  |  %@%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.workspaceTrusted ? @"🛡 Trusted" : @"⚠ Restricted", self.splitEnabled ? @"  |  Split" : @""];
     [leftStatus drawAtPoint:NSMakePoint(8, H - kStatusH + 4) withAttributes:stAttrs];
-    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@%@%@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, self.wordWrap ? @"Wrap  " : @"", self.renderWhitespace ? @"WS  " : @"", mode == 0 ? @"Dark+" : @"Light+"];
+    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   UTF-8   LF   %@%@%@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, self.wordWrap ? @"Wrap  " : @"", self.renderWhitespace ? @"WS  " : @"", mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];
     [rightStatus drawAtPoint:NSMakePoint(W - rs.width - 10, H - kStatusH + 4) withAttributes:stAttrs];
     }
