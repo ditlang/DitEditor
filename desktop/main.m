@@ -1229,6 +1229,19 @@ static const CGFloat kLineH     = 21.0;
     }
 }
 
+- (void)runDitTask:(NSString *)subcmd label:(NSString *)label {
+    if (!self.workspaceTrusted) {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = @"Blocked: Workspace is in Restricted Mode. Click 'Restricted' in status bar to trust.\n";
+        [self setNeedsDisplay:YES]; return;
+    }
+    self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = NO;
+    NSString *ditBin = @"/Users/akivaron/.gemini/antigravity-cli/brain/009b5024-7a21-4ca1-b586-7f5468c2a2b3/scratch/Dit/dit";
+    NSString *cmd = [NSString stringWithFormat:@"DIT=\"%@\" ./diteditor %@ 2>&1", ditBin, subcmd];
+    self.terminalOutput = [NSString stringWithFormat:@"$ %@\n%@", label, runShell(cmd, self.workspaceDir)];
+    [self setNeedsDisplay:YES];
+}
+
 - (void)formatActiveDocument {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -2007,7 +2020,7 @@ static const CGFloat kLineH     = 21.0;
         return;
     }
 
-    // Status bar click: Problems badge (⊗) or Workspace Trust badge
+    // Status bar click: Problems badge (⊗), Workspace Trust badge, or Ln/Col -> Go to Line
     if (!self.zenMode && p.y >= H - kStatusH) {
         if (p.x >= 70 && p.x <= 140) {
             self.panelOpen = YES; self.panelTab = 1;
@@ -2016,6 +2029,10 @@ static const CGFloat kLineH     = 21.0;
         if (p.x >= 260 && p.x <= 420) {
             self.workspaceTrusted = !self.workspaceTrusted;
             self.terminalOutput = self.workspaceTrusted ? @"Workspace marked TRUSTED (plugins & tasks enabled).\n" : @"Workspace in RESTRICTED MODE (plugins blocked).\n";
+            [self setNeedsDisplay:YES]; return;
+        }
+        if (p.x >= W - 360 && p.x <= W - 210) {
+            self.gotoLineVisible = YES; [self.gotoLineQuery setString:@""];
             [self setNeedsDisplay:YES]; return;
         }
     }
@@ -2782,6 +2799,10 @@ static const CGFloat kLineH     = 21.0;
         case 14: dit_f142(v.palette); break;
         case 15: [v runDitCheck]; return;
         case 16: [v runDitTests]; return;
+        case 17: [v runDitTask:@"check" label:@"./diteditor check"]; return;
+        case 18: [v runDitTask:@"run" label:@"./diteditor run"]; return;
+        case 19: [v runDitTask:@"bench" label:@"./diteditor bench"]; return;
+        case 20: [v openColoredDiffForActiveFile]; return;
         default: break;
     }
     [v setNeedsDisplay:YES];
@@ -2827,8 +2848,13 @@ static const CGFloat kLineH     = 21.0;
 
     NSMenuItem *runItem = [NSMenuItem new]; [bar addItem:runItem];
     NSMenu *runMenu = [[NSMenu alloc] initWithTitle:@"Run"];
-    mi = [runMenu addItemWithTitle:@"Run Check" action:@selector(menuAction:) keyEquivalent:@"r"]; mi.target = self; mi.tag = 15;
-    mi = [runMenu addItemWithTitle:@"Run Tests" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 16;
+    mi = [runMenu addItemWithTitle:@"Run Check (Active File)" action:@selector(menuAction:) keyEquivalent:@"r"]; mi.target = self; mi.tag = 15;
+    mi = [runMenu addItemWithTitle:@"Run Check All (Workspace)" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 17;
+    mi = [runMenu addItemWithTitle:@"Run Test Suite (114 assertions)" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 16;
+    [runMenu addItem:[NSMenuItem separatorItem]];
+    mi = [runMenu addItemWithTitle:@"Run Demo (ANSI)" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 18;
+    mi = [runMenu addItemWithTitle:@"Run Benchmark" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 19;
+    mi = [runMenu addItemWithTitle:@"Show Git Diff" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 20;
     runItem.submenu = runMenu;
 
     [NSApp setMainMenu:bar];
