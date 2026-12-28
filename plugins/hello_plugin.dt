@@ -1,0 +1,4 @@
+;; DitEditor / plugins/hello_plugin.dt
+;; Sample ultra-compact native micro-plugin (.dylib) built via `dit build --plugin`
+;; Entrypoint dit_f0(x) returns x * 2 + 1 as a smoke-test plugin call.
+f0 i>i + * 0 #2 #1

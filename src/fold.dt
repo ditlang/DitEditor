@@ -1,0 +1,15 @@
+;; DitEditor / src/fold.dt
+;; Deterministic code folding state (per-line fold flags stored in arena)
+;; Function IDs: f190..f193
+
+;; f190: fold_new(max_lines) -> allocates fold flag array (0=expanded, 1=folded)
+f190 i>i S L1 H + 0 #1 S [ 1 0 S L2 #1 S W < 2 + 0 #1 S [ + 1 2 #0 L2 + 2 #1 1
+
+;; f191: fold_is_folded(fold, line) -> 1 if line is folded, 0 otherwise
+f191 ii>i S L2 ] 0 ~ < 1 #0 #0 ~ < 1 2 ] + + 0 #1 1 #0
+
+;; f192: fold_toggle(fold, line) -> flips fold state for line, returns new state
+f192 ii>i S L2 ] 0 ~ < 1 #0 #0 ~ < 1 2 S L3 ~ = ] + + 0 #1 1 #0 #1 #0 S [ + + 0 #1 1 3 3 #0
+
+;; f193: fold_is_header(ch0, ch1) -> 1 if line starts a block/section (';', '#', 'f')
+f193 ii>i ~ = 0 #59 ~ = 1 #59 #1 #0 ~ = 0 #35 #1 ~ = 0 #102 #1 #0

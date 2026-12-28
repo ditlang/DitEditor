@@ -1,0 +1,11 @@
+{
+  "profile": "default",
+  "theme": "dark",
+  "fontSize": 13,
+  "tabSize": 2,
+  "minimap": true,
+  "autoPair": true,
+  "autoIndent": true,
+  "inlineGitDiff": true,
+  "mcpServer": "dit-mcp"
+}

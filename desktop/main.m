@@ -6,6 +6,7 @@
 
 #import <Cocoa/Cocoa.h>
 #include <stdint.h>
+#include <dlfcn.h>
 
 // Pure-Dit C-ABI exports from src/engine.dt
 extern int32_t dit_f10(int32_t cap);
@@ -63,6 +64,10 @@ extern int32_t dit_f143(int32_t pal);
 extern int32_t dit_f144(int32_t pal);
 extern int32_t dit_f145(int32_t pal);
 extern int32_t dit_f147(int32_t pal, int32_t ed);
+extern int32_t dit_f190(int32_t maxLines);
+extern int32_t dit_f191(int32_t fold, int32_t line);
+extern int32_t dit_f192(int32_t fold, int32_t line);
+extern int32_t dit_f193(int32_t ch0, int32_t ch1);
 
 static NSColor *colorFromRGB(int32_t rgb) {
     return [NSColor colorWithCalibratedRed:((rgb >> 16) & 0xFF) / 255.0
@@ -95,6 +100,9 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) int32_t sel;
 @property (nonatomic, assign) int32_t vp;
 @property (nonatomic, assign) int32_t ed;
+@property (nonatomic, assign) int32_t fold;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *gitAddedLines;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *gitModLines;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, copy) NSString *title;
 @end
@@ -115,8 +123,23 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) BOOL draggingSelection;
 @property (nonatomic, assign) int32_t dragAnchor;
 
-// Sidebar mode: 0=EXPLORER, 1=SEARCH, 2=GIT
+// Sidebar mode: 0=EXPLORER, 1=SEARCH, 2=GIT, 3=EXTENSIONS & MCP
 @property (nonatomic, assign) NSInteger sidebarMode;
+
+// Zen mode & multi-cursor
+@property (nonatomic, assign) BOOL zenMode;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *extraCursors;
+
+// Settings / Profile (.diteditor.json)
+@property (nonatomic, assign) CGFloat editorFontSize;
+@property (nonatomic, assign) NSInteger tabSize;
+@property (nonatomic, assign) BOOL showMinimap;
+@property (nonatomic, assign) BOOL autoPair;
+@property (nonatomic, assign) BOOL autoIndent;
+@property (nonatomic, copy) NSString *profileName;
+
+// Native .dylib micro-plugins
+@property (nonatomic, strong) NSMutableArray<NSString *> *plugins;
 
 // Workspace search state
 @property (nonatomic, assign) BOOL wsSearchFocused;
@@ -181,7 +204,8 @@ static const CGFloat kLineH     = 20.0;
 }
 
 - (NSFont *)codeFont {
-    return [NSFont fontWithName:@"Menlo" size:13.0] ?: [NSFont monospacedSystemFontOfSize:13.0 weight:NSFontWeightRegular];
+    CGFloat sz = self.editorFontSize > 8 ? self.editorFontSize : 13.0;
+    return [NSFont fontWithName:@"Menlo" size:sz] ?: [NSFont monospacedSystemFontOfSize:sz weight:NSFontWeightRegular];
 }
 
 - (CGFloat)charWidth {
@@ -226,6 +250,15 @@ static const CGFloat kLineH     = 20.0;
         _quickOpenQuery = [NSMutableString string];
         _quickOpenItems = [NSMutableArray array];
         _gotoLineQuery = [NSMutableString string];
+        _extraCursors = [NSMutableArray array];
+        _plugins = [NSMutableArray array];
+        _editorFontSize = 13.0;
+        _tabSize = 2;
+        _showMinimap = YES;
+        _autoPair = YES;
+        _autoIndent = YES;
+        _zenMode = NO;
+        _profileName = @"default";
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -244,6 +277,8 @@ static const CGFloat kLineH     = 20.0;
             if ([[NSFileManager defaultManager] fileExistsAtPath:[bp stringByAppendingPathComponent:@"src"]]) _workspaceDir = bp;
         }
         [self scanWorkspaceFiles];
+        [self loadSettings];
+        [self scanPlugins];
         [self refreshGitStatus];
 
         NSString *defaultFile = [_workspaceDir stringByAppendingPathComponent:@"examples/demo.dt"];
@@ -304,6 +339,101 @@ static const CGFloat kLineH     = 20.0;
     [[self window] setTitle:[NSString stringWithFormat:@"%@%@ — DitEditor", dirty, tab.title ?: @"untitled.dt"]];
 }
 
+- (void)loadSettings {
+    NSString *cfgPath = [self.workspaceDir stringByAppendingPathComponent:@".diteditor.json"];
+    NSData *data = [NSData dataWithContentsOfFile:cfgPath];
+    if (!data) return;
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![json isKindOfClass:[NSDictionary class]]) return;
+    if (json[@"fontSize"]) self.editorFontSize = [json[@"fontSize"] doubleValue];
+    if (json[@"tabSize"]) self.tabSize = MAX(1, [json[@"tabSize"] integerValue]);
+    if (json[@"minimap"]) self.showMinimap = [json[@"minimap"] boolValue];
+    if (json[@"autoPair"]) self.autoPair = [json[@"autoPair"] boolValue];
+    if (json[@"autoIndent"]) self.autoIndent = [json[@"autoIndent"] boolValue];
+    if (json[@"profile"]) self.profileName = json[@"profile"];
+}
+
+- (void)scanPlugins {
+    [self.plugins removeAllObjects];
+    NSString *pdir = [self.workspaceDir stringByAppendingPathComponent:@"plugins"];
+    NSArray<NSString *> *items = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:pdir error:nil] sortedArrayUsingSelector:@selector(compare:)];
+    for (NSString *name in items) {
+        if ([name hasSuffix:@".dylib"] || [name hasSuffix:@".so"]) {
+            [self.plugins addObject:name];
+        }
+    }
+}
+
+- (void)runPluginNamed:(NSString *)name {
+    NSString *full = [[self.workspaceDir stringByAppendingPathComponent:@"plugins"] stringByAppendingPathComponent:name];
+    void *h = dlopen(full.UTF8String, RTLD_NOW);
+    if (!h) {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = [NSString stringWithFormat:@"Plugin load failed: %s\n", dlerror()];
+        [self setNeedsDisplay:YES]; return;
+    }
+    typedef int32_t (*dit_plugin_fn)(int32_t);
+    dit_plugin_fn fn = (dit_plugin_fn)dlsym(h, "dit_f0");
+    if (fn) {
+        int32_t res = fn(21);
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = [NSString stringWithFormat:@"Plugin '%@' executed via dlopen!\ndit_f0(21) = %d\n", name, res];
+    } else {
+        self.panelOpen = YES; self.panelTab = 2;
+        self.terminalOutput = [NSString stringWithFormat:@"Plugin '%@' loaded (no dit_f0 symbol).\n", name];
+    }
+    dlclose(h);
+    [self setNeedsDisplay:YES];
+}
+
+- (void)refreshGitDiffForTab:(DitTab *)tab {
+    [tab.gitAddedLines removeAllObjects];
+    [tab.gitModLines removeAllObjects];
+    if (!tab || !tab.path) return;
+    NSString *rel = [tab.path hasPrefix:self.workspaceDir] ? [tab.path substringFromIndex:self.workspaceDir.length + 1] : tab.path;
+    NSString *out = runShell([NSString stringWithFormat:@"git diff -U0 -- \"%@\" 2>/dev/null", rel], self.workspaceDir);
+    for (NSString *line in [out componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        if (![line hasPrefix:@"@@"]) continue;
+        NSRange plus = [line rangeOfString:@"+"];
+        if (plus.location == NSNotFound) continue;
+        NSString *rest = [line substringFromIndex:plus.location + 1];
+        NSRange sp = [rest rangeOfString:@" "];
+        if (sp.location != NSNotFound) rest = [rest substringToIndex:sp.location];
+        NSArray<NSString *> *parts = [rest componentsSeparatedByString:@","];
+        NSInteger start = parts[0].integerValue;
+        NSInteger count = parts.count > 1 ? parts[1].integerValue : 1;
+        BOOL isMod = [line containsString:@"-"] && ![line containsString:@",0 +"];
+        for (NSInteger i = 0; i < count; i++) {
+            NSNumber *ln = @(start + i - 1);
+            if (isMod) [tab.gitModLines addObject:ln];
+            else [tab.gitAddedLines addObject:ln];
+        }
+    }
+}
+
+- (void)addNextMultiCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    int32_t pos = dit_f12(tab.buf);
+    int32_t len = dit_f14(tab.buf);
+    if (len == 0) return;
+    int32_t s = pos, e = pos;
+    while (s > 0 && isalnum(dit_f19(tab.buf, s - 1))) s--;
+    while (e < len && isalnum(dit_f19(tab.buf, e))) e++;
+    if (e <= s) return;
+    NSString *all = [self bufferText:tab.buf];
+    NSString *word = [all substringWithRange:NSMakeRange(s, e - s)];
+    NSInteger searchFrom = e;
+    if (self.extraCursors.count > 0) searchFrom = self.extraCursors.lastObject.integerValue + 1;
+    if (searchFrom >= (NSInteger)all.length) return;
+    NSRange found = [all rangeOfString:word options:0 range:NSMakeRange(searchFrom, all.length - searchFrom)];
+    if (found.location != NSNotFound) {
+        [self.extraCursors addObject:@(found.location + word.length)];
+        self.terminalOutput = [NSString stringWithFormat:@"Multi-cursor: %lu active cursors for '%@'\n", (unsigned long)(self.extraCursors.count + 1), word];
+        [self setNeedsDisplay:YES];
+    }
+}
+
 - (void)createScratchTabWithTitle:(NSString *)title text:(NSString *)text {
     DitTab *tab = [DitTab new];
     tab.buf = dit_f10(16384);
@@ -311,6 +441,9 @@ static const CGFloat kLineH     = 20.0;
     tab.sel = dit_f30();
     tab.vp = dit_f37(30, 100);
     tab.ed = dit_f80(tab.buf, tab.hist, tab.sel, tab.vp);
+    tab.fold = dit_f190(512);
+    tab.gitAddedLines = [NSMutableSet set];
+    tab.gitModLines = [NSMutableSet set];
     tab.title = title;
     tab.path = nil;
     NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
@@ -343,6 +476,7 @@ static const CGFloat kLineH     = 20.0;
     if (!content) return;
     [self createScratchTabWithTitle:[path lastPathComponent] text:content];
     [self activeTab].path = path;
+    [self refreshGitDiffForTab:[self activeTab]];
     [self updateWindowTitle];
 }
 
@@ -353,6 +487,8 @@ static const CGFloat kLineH     = 20.0;
     if ([panel runModal] == NSModalResponseOK && panel.URL.path) {
         self.workspaceDir = panel.URL.path;
         [self scanWorkspaceFiles];
+        [self loadSettings];
+        [self scanPlugins];
         [self refreshGitStatus];
         [self setNeedsDisplay:YES];
     }
@@ -372,6 +508,8 @@ static const CGFloat kLineH     = 20.0;
         [[NSFileManager defaultManager] createDirectoryAtPath:[full stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
         [@";; Created by DitEditor\n" writeToFile:full atomically:YES encoding:NSUTF8StringEncoding error:nil];
         [self scanWorkspaceFiles];
+        [self loadSettings];
+        [self scanPlugins];
         [self refreshGitStatus];
         [self openFilePath:full];
     }
@@ -411,6 +549,8 @@ static const CGFloat kLineH     = 20.0;
     if ([a runModal] == NSAlertFirstButtonReturn) {
         [[NSFileManager defaultManager] removeItemAtPath:tab.path error:nil];
         [self scanWorkspaceFiles];
+        [self loadSettings];
+        [self scanPlugins];
         [self refreshGitStatus];
         [self closeActiveTab];
     }
@@ -431,7 +571,9 @@ static const CGFloat kLineH     = 20.0;
     if ([text writeToFile:tab.path atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
         dit_f87(tab.ed, 7, 0);
         self.terminalOutput = [NSString stringWithFormat:@"Saved: %@ (%d bytes)\n", tab.title, dit_f14(tab.buf)];
+        [self loadSettings];
         [self refreshGitStatus];
+        [self refreshGitDiffForTab:tab];
         [self updateWindowTitle];
         [self setNeedsDisplay:YES];
     }
@@ -706,6 +848,10 @@ static const CGFloat kLineH     = 20.0;
     if (mods & NSEventModifierFlagCommand) {
         if ([chars isEqualToString:@"p"] && (mods & NSEventModifierFlagShift)) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"p"]) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"\r"] && (mods & NSEventModifierFlagShift)) { self.zenMode = !self.zenMode; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 36 && (mods & NSEventModifierFlagShift)) { self.zenMode = !self.zenMode; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@","]) { [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:@".diteditor.json"]]; return; }
+        if ([chars isEqualToString:@"d"]) { [self addNextMultiCursor]; return; }
         if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { self.sidebarMode = 1; self.wsSearchFocused = YES; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"o"] && (mods & NSEventModifierFlagShift)) { [self openFolderDialog]; return; }
         if ([chars isEqualToString:@"f"]) { self.findOpen = YES; self.replaceFocus = NO; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
@@ -754,22 +900,46 @@ static const CGFloat kLineH     = 20.0;
 
     // 8. Normal editing with auto-indent & auto-closing brackets/quotes
     switch (keyCode) {
+        case 53:  [self.extraCursors removeAllObjects]; dit_f32(tab.sel); break;
         case 123: dit_f87(tab.ed, 3, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 124: dit_f87(tab.ed, 4, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 125: [self moveCursorVertical:1]; break;
         case 126: [self moveCursorVertical:-1]; break;
-        case 51:  dit_f87(tab.ed, 2, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
-        case 36:  [self insertAutoIndentNewline:tab]; dit_f32(tab.sel); [self ensureCursorVisible]; break;
-        case 48:  dit_f87(tab.ed, 1, 32); dit_f87(tab.ed, 1, 32); dit_f32(tab.sel); break;
+        case 51:
+            if (self.extraCursors.count > 0) {
+                int32_t orig = dit_f12(tab.buf);
+                NSArray<NSNumber *> *sorted = [self.extraCursors sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"self" ascending:NO]]];
+                for (NSNumber *cn in sorted) { dit_f26(tab.buf, cn.intValue); dit_f87(tab.ed, 2, 0); }
+                dit_f26(tab.buf, orig);
+                [self.extraCursors removeAllObjects];
+            }
+            dit_f87(tab.ed, 2, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
+        case 36:
+            if (self.autoIndent) [self insertAutoIndentNewline:tab];
+            else dit_f87(tab.ed, 1, 10);
+            dit_f32(tab.sel); [self ensureCursorVisible]; break;
+        case 48:
+            for (NSInteger i = 0; i < self.tabSize; i++) dit_f87(tab.ed, 1, 32);
+            dit_f32(tab.sel); break;
         case 115: dit_f87(tab.ed, 10, 0); dit_f32(tab.sel); break;
         case 119: dit_f87(tab.ed, 11, 0); dit_f32(tab.sel); break;
         default: {
             if (event.characters.length > 0) {
                 unichar uc = [event.characters characterAtIndex:0];
                 if (uc >= 32 && uc <= 126) {
+                    if (self.extraCursors.count > 0) {
+                        int32_t orig = dit_f12(tab.buf);
+                        NSArray<NSNumber *> *sorted = [self.extraCursors sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"self" ascending:NO]]];
+                        NSMutableArray<NSNumber *> *next = [NSMutableArray array];
+                        for (NSNumber *cn in sorted) { dit_f26(tab.buf, cn.intValue); dit_f87(tab.ed, 1, (int32_t)uc); [next addObject:@(cn.intValue + 1)]; }
+                        dit_f26(tab.buf, orig);
+                        self.extraCursors = next;
+                    }
                     dit_f87(tab.ed, 1, (int32_t)uc);
-                    int32_t pair = (uc=='(')?')' : (uc=='[')?']' : (uc=='{')?'}' : (uc=='"')?'"' : (uc=='\'')?'\'' : 0;
-                    if (pair) { dit_f87(tab.ed, 1, pair); dit_f87(tab.ed, 3, 0); }
+                    if (self.autoPair) {
+                        int32_t pair = (uc=='(')?')' : (uc=='[')?']' : (uc=='{')?'}' : (uc=='"')?'"' : (uc=='\'')?'\'' : 0;
+                        if (pair) { dit_f87(tab.ed, 1, pair); dit_f87(tab.ed, 3, 0); }
+                    }
                     dit_f32(tab.sel);
                     [self ensureCursorVisible];
                 }
@@ -820,10 +990,11 @@ static const CGFloat kLineH     = 20.0;
         if (p.y >= 12 && p.y <= 52) { self.sidebarMode = 0; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
         else if (p.y >= 60 && p.y <= 98) { self.sidebarMode = 1; self.wsSearchFocused = YES; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
         else if (p.y >= 106 && p.y <= 144) { self.sidebarMode = 2; [self refreshGitStatus]; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
-        else if (p.y >= 152 && p.y <= 190) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; }
-        else if (p.y >= 198 && p.y <= 236) { dit_f142(self.palette); }
-        else if (p.y >= 244 && p.y <= 282) { dit_f87(tab.ed, 8, 0); }
-        else if (p.y >= 290 && p.y <= 328) { [self runDitCheck]; return; }
+        else if (p.y >= 152 && p.y <= 190) { self.sidebarMode = 3; [self scanPlugins]; if (!sidebarOpen) dit_f87(tab.ed, 9, 0); }
+        else if (p.y >= 198 && p.y <= 236) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; }
+        else if (p.y >= 244 && p.y <= 282) { dit_f142(self.palette); }
+        else if (p.y >= 290 && p.y <= 328) { dit_f87(tab.ed, 8, 0); }
+        else if (p.y >= 336 && p.y <= 374) { [self runDitCheck]; return; }
         [self setNeedsDisplay:YES]; return;
     }
 
@@ -859,6 +1030,12 @@ static const CGFloat kLineH     = 20.0;
                 self.terminalOutput = [NSString stringWithFormat:@"$ git diff %@\n%@", file, runShell([NSString stringWithFormat:@"git diff \"%@\"", file], self.workspaceDir)];
                 [self setNeedsDisplay:YES];
             }
+        } else if (self.sidebarMode == 3) {
+            if (p.y >= 30 && p.y < 56) { [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:@".diteditor.json"]]; return; }
+            NSInteger idx = (NSInteger)((p.y - 66) / 26.0);
+            if (idx >= 0 && idx < (NSInteger)self.plugins.count) {
+                [self runPluginNamed:self.plugins[idx]];
+            }
         }
         return;
     }
@@ -891,6 +1068,16 @@ static const CGFloat kLineH     = 20.0;
         CGFloat ratio = (p.y - (kTabH + kCrumbH)) / MAX(1.0, H - bottomH - kTabH - kCrumbH);
         self.scrollLine = MAX(0, MIN(total - 1, (NSInteger)(ratio * total)));
         [self setNeedsDisplay:YES]; return;
+    }
+
+    // Fold gutter click (pure-Dit dit_f192 fold_toggle)
+    if (p.x >= edX && p.x < edX + kGutterW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
+        NSInteger lineIdx = self.scrollLine + (NSInteger)((p.y - kTabH - kCrumbH - 6) / kLineH);
+        if (lineIdx >= 0 && lineIdx < dit_f20(tab.buf)) {
+            dit_f192(tab.fold, (int32_t)lineIdx);
+            [self setNeedsDisplay:YES];
+            return;
+        }
     }
 
     // Editor click
@@ -947,6 +1134,24 @@ static const CGFloat kLineH     = 20.0;
         [ln drawAtPoint:NSMakePoint(px + 8, y + 2)
          withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: (isPrimary && li == curLine) ? fgColor : gutterFg}];
 
+        // Inline Git Diff Gutter bar (added=green, modified=blue)
+        if ([tab.gitAddedLines containsObject:@(li)]) {
+            [colorFromRGB(0x587C0C) setFill];
+            NSRectFill(NSMakeRect(px + 2, y + 1, 3.0, kLineH - 2));
+        } else if ([tab.gitModLines containsObject:@(li)]) {
+            [colorFromRGB(0x0C7D9D) setFill];
+            NSRectFill(NSMakeRect(px + 2, y + 1, 3.0, kLineH - 2));
+        }
+
+        // Pure-Dit code folding chevron (dit_f191 / dit_f193)
+        int32_t lstart = dit_f21(tab.buf, li), lend = dit_f22(tab.buf, li);
+        int32_t ch0 = (lstart < lend) ? dit_f19(tab.buf, lstart) : 0;
+        int32_t ch1 = (lstart + 1 < lend) ? dit_f19(tab.buf, lstart + 1) : 0;
+        if (dit_f193(ch0, ch1)) {
+            NSString *chev = dit_f191(tab.fold, li) ? @"▸" : @"▾";
+            [chev drawAtPoint:NSMakePoint(px + 38, y + 2) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5], NSForegroundColorAttributeName: gutterFg}];
+        }
+
         int32_t ls = dit_f21(tab.buf, li), le = dit_f22(tab.buf, li);
         BOOL inComment = NO, inString = NO;
         CGFloat cx = px + kGutterW + 8;
@@ -975,6 +1180,15 @@ static const CGFloat kLineH     = 20.0;
             [accentColor setFill];
             NSRectFill(NSMakeRect(px + kGutterW + 8 + curCol * charW, y + 1, 2.0, kLineH - 2));
         }
+        if (isPrimary && self.cursorVisible && self.extraCursors.count > 0) {
+            for (NSNumber *cn in self.extraCursors) {
+                int32_t cp = cn.intValue;
+                if (cp >= ls && cp <= le) {
+                    [accentColor setFill];
+                    NSRectFill(NSMakeRect(px + kGutterW + 8 + (cp - ls) * charW, y + 1, 2.0, kLineH - 2));
+                }
+            }
+        }
     }
 }
 
@@ -985,9 +1199,12 @@ static const CGFloat kLineH     = 20.0;
     CGFloat W = self.bounds.size.width;
     CGFloat H = self.bounds.size.height;
     int32_t mode = dit_f82(tab.ed);
-    int32_t sidebarOpen = dit_f83(tab.ed);
-    CGFloat edX = kActivityW + (sidebarOpen ? kSidebarW : 0);
-    CGFloat bottomH = kStatusH + (self.panelOpen ? kPanelH : 0);
+    int32_t sidebarOpen = self.zenMode ? 0 : dit_f83(tab.ed);
+    CGFloat actW = self.zenMode ? 0 : kActivityW;
+    CGFloat edX = actW + (sidebarOpen ? kSidebarW : 0);
+    CGFloat bottomH = self.zenMode ? 0 : (kStatusH + (self.panelOpen ? kPanelH : 0));
+    CGFloat topChromeH = self.zenMode ? 12 : (kTabH + kCrumbH);
+    CGFloat mmW = (self.zenMode || !self.showMinimap) ? 0 : kMinimapW;
 
     NSColor *bgColor      = colorFromRGB(dit_f70(mode));
     NSColor *fgColor      = colorFromRGB(dit_f71(mode));
@@ -1006,6 +1223,7 @@ static const CGFloat kLineH     = 20.0;
     [bgColor setFill]; NSRectFill(self.bounds);
 
     // Activity Bar
+    if (!self.zenMode) {
     [activityBg setFill]; NSRectFill(NSMakeRect(0, 0, kActivityW, H - kStatusH));
     if (sidebarOpen) {
         CGFloat ay = 14 + self.sidebarMode * 46;
@@ -1015,10 +1233,12 @@ static const CGFloat kLineH     = 20.0;
     [@"▤" drawAtPoint:NSMakePoint(14, 20)  withAttributes:ic]; // Explorer
     [@"⌕" drawAtPoint:NSMakePoint(14, 66)  withAttributes:ic]; // Search
     [@"⎇" drawAtPoint:NSMakePoint(15, 112) withAttributes:ic]; // Git
-    [@"⚡" drawAtPoint:NSMakePoint(13, 158) withAttributes:ic]; // Quick Open
-    [@"⌘" drawAtPoint:NSMakePoint(14, 204) withAttributes:ic]; // Palette
-    [@"◐" drawAtPoint:NSMakePoint(14, 250) withAttributes:ic]; // Theme
-    [@"▶" drawAtPoint:NSMakePoint(15, 296) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.5], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+    [@"⊞" drawAtPoint:NSMakePoint(14, 158) withAttributes:ic]; // Extensions & MCP
+    [@"⚡" drawAtPoint:NSMakePoint(13, 204) withAttributes:ic]; // Quick Open
+    [@"⌘" drawAtPoint:NSMakePoint(14, 250) withAttributes:ic]; // Palette
+    [@"◐" drawAtPoint:NSMakePoint(14, 296) withAttributes:ic]; // Theme
+    [@"▶" drawAtPoint:NSMakePoint(15, 342) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13.5], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+    }
 
     // Sidebar
     if (sidebarOpen) {
@@ -1049,7 +1269,7 @@ static const CGFloat kLineH     = 20.0;
                 [r[@"text"] drawInRect:NSMakeRect(kActivityW + 12, ry + 14, kSidebarW - 24, 16) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: gutterFg}];
                 ry += 34;
             }
-        } else {
+        } else if (self.sidebarMode == 2) {
             [@"SOURCE CONTROL" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
             [statusColor setFill]; NSRectFill(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 24));
             [@"Commit All Changes..." drawAtPoint:NSMakePoint(kActivityW + 36, 34) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
@@ -1063,10 +1283,24 @@ static const CGFloat kLineH     = 20.0;
                     gy += 22;
                 }
             }
+        } else {
+            [@"PLUGINS & MCP" drawAtPoint:NSMakePoint(kActivityW + 12, 10) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: gutterFg}];
+            [statusColor setFill]; NSRectFill(NSMakeRect(kActivityW + 12, 30, kSidebarW - 24, 24));
+            [@"Open .diteditor.json" drawAtPoint:NSMakePoint(kActivityW + 40, 34) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: [NSColor whiteColor]}];
+            CGFloat py = 66;
+            for (NSString *pl in self.plugins) {
+                [[NSString stringWithFormat:@"▶ %@", pl] drawAtPoint:NSMakePoint(kActivityW + 12, py + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
+                py += 26;
+            }
+            if (self.plugins.count == 0) {
+                [@"No .dylib plugins found." drawAtPoint:NSMakePoint(kActivityW + 12, py) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+            }
+            [[NSString stringWithFormat:@"Profile: %@\nMCP: dit-mcp ready", self.profileName] drawInRect:NSMakeRect(kActivityW + 12, py + 20, kSidebarW - 24, 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: gutterFg}];
         }
     }
 
     // Tab bar
+    if (!self.zenMode) {
     [sidebarColor setFill]; NSRectFill(NSMakeRect(edX, 0, W - edX, kTabH));
     int32_t activeIdx = dit_f102(self.tabMgr);
     CGFloat tx = edX;
@@ -1087,11 +1321,12 @@ static const CGFloat kLineH     = 20.0;
     NSString *crumb = [NSString stringWithFormat:@"DitEditor  ›  %@%@", tab.title, self.splitEnabled ? @"   [Split View — Cmd+\\]" : @""];
     [crumb drawAtPoint:NSMakePoint(edX + 14, kTabH + 4) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
     [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH - 1, W - edX, 1));
+    }
 
     // Editor pane(s) driven by pure-Dit dit_f115 layout_pane_w
-    CGFloat edTop = kTabH + kCrumbH + 6;
+    CGFloat edTop = topChromeH + 6;
     CGFloat edH = H - edTop - bottomH;
-    CGFloat edRight = W - kMinimapW;
+    CGFloat edRight = W - mmW;
     CGFloat totalEdW = MAX(100, edRight - edX);
     if (self.splitEnabled && self.tabs.count >= 2) {
         CGFloat paneW = totalEdW / 2.0;
@@ -1103,6 +1338,7 @@ static const CGFloat kLineH     = 20.0;
     }
 
     // Minimap
+    if (!self.zenMode && self.showMinimap) {
     [bgColor setFill]; NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, kMinimapW, H - bottomH - kTabH - kCrumbH));
     [borderColor setFill]; NSRectFill(NSMakeRect(edRight, kTabH + kCrumbH, 1, H - bottomH - kTabH - kCrumbH));
     CGFloat mmY = edTop;
@@ -1117,6 +1353,7 @@ static const CGFloat kLineH     = 20.0;
             NSRectFill(NSMakeRect(edRight + 7, mmY, bw, 2.2));
         }
         mmY += 4.0;
+    }
     }
 
     // Find & Replace Bar (Cmd+F / Cmd+H)
@@ -1133,7 +1370,7 @@ static const CGFloat kLineH     = 20.0;
     }
 
     // Bottom panel
-    if (self.panelOpen) {
+    if (self.panelOpen && !self.zenMode) {
         CGFloat py = H - bottomH;
         [bgColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, kPanelH));
         [borderColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, 1));
@@ -1207,6 +1444,7 @@ static const CGFloat kLineH     = 20.0;
     }
 
     // Status Bar
+    if (!self.zenMode) {
     [statusColor setFill]; NSRectFill(NSMakeRect(0, H - kStatusH, W, kStatusH));
     int32_t errs = dit_f124(tab.buf);
     int32_t bytes = dit_f14(tab.buf);
@@ -1216,6 +1454,7 @@ static const CGFloat kLineH     = 20.0;
     NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];
     [rightStatus drawAtPoint:NSMakePoint(W - rs.width - 10, H - kStatusH + 4) withAttributes:stAttrs];
+    }
 }
 
 @end
