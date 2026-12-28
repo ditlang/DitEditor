@@ -333,6 +333,9 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, copy) NSString *peekTitle;
 @property (nonatomic, copy) NSString *peekBody;
 @property (nonatomic, assign) BOOL diffColoredMode;
+@property (nonatomic, assign) NSInteger colorEditLine;
+@property (nonatomic, assign) NSRange colorEditRange;
+@property (nonatomic, copy) NSString *colorEditPrefix;
 
 // v0.8.0 features: Markdown Preview, Screencast Mode, Centered Layout, Regex Find
 @property (nonatomic, assign) BOOL mdPreviewOpen;
@@ -908,6 +911,39 @@ static const CGFloat kLineH     = 21.0;
     [self setNeedsDisplay:YES];
 }
 
+- (void)openColorPickerForLine:(int32_t)li range:(NSRange)r prefix:(NSString *)prefix currentColor:(NSColor *)c {
+    self.colorEditLine = li;
+    self.colorEditRange = r;
+    self.colorEditPrefix = prefix;
+    NSColorPanel *cp = [NSColorPanel sharedColorPanel];
+    cp.color = c;
+    [cp setTarget:self];
+    [cp setAction:@selector(colorPanelChanged:)];
+    [cp makeKeyAndOrderFront:nil];
+}
+
+- (void)colorPanelChanged:(NSColorPanel *)sender {
+    DitTab *tab = [self activeTab];
+    if (!tab || self.colorEditLine < 0) return;
+    NSColor *rgb = [sender.color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    if (!rgb) return;
+    int r = (int)round(rgb.redComponent * 255.0);
+    int g = (int)round(rgb.greenComponent * 255.0);
+    int b = (int)round(rgb.blueComponent * 255.0);
+    NSString *hex = [NSString stringWithFormat:@"%@%02X%02X%02X", self.colorEditPrefix ?: @"0x", r, g, b];
+    int32_t ls = dit_f21(tab.buf, (int32_t)self.colorEditLine);
+    int32_t start = ls + (int32_t)self.colorEditRange.location;
+    int32_t len = (int32_t)self.colorEditRange.length;
+    NSString *all = [self bufferText:tab.buf];
+    if (start >= 0 && start + len <= (int32_t)all.length) {
+        NSString *updated = [all stringByReplacingCharactersInRange:NSMakeRange(start, len) withString:hex];
+        [self replaceBufferText:tab withText:updated];
+        self.colorEditRange = NSMakeRange(self.colorEditRange.location, hex.length);
+        [self updateWindowTitle];
+        [self setNeedsDisplay:YES];
+    }
+}
+
 - (void)openColoredDiffForActiveFile {
     DitTab *tab = [self activeTab];
     if (!tab || !tab.path) return;
@@ -1418,6 +1454,17 @@ static const CGFloat kLineH     = 21.0;
                     [self openFilePath:[self.workspaceDir stringByAppendingPathComponent:self.explorerFiles[idx]]];
                 }
             } else {
+                CGFloat timelineTop = H - kStatusH - 76;
+                if (p.y >= timelineTop + 18 && tab.path) {
+                    NSInteger hi = (NSInteger)((p.y - (timelineTop + 18)) / 16.0);
+                    if (hi >= 0 && hi < (NSInteger)self.historyEntries.count) {
+                        NSString *snap = [[self.workspaceDir stringByAppendingPathComponent:@".diteditor-history"] stringByAppendingPathComponent:self.historyEntries[hi]];
+                        self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = YES;
+                        self.terminalOutput = runShell([NSString stringWithFormat:@"diff -u \"%@\" \"%@\" || true", snap, tab.path], self.workspaceDir);
+                        [self setNeedsDisplay:YES];
+                        return;
+                    }
+                }
                 CGFloat oy = fileListMaxY + 24;
                 NSInteger sidx = (NSInteger)((p.y - oy) / 17.0);
                 NSArray<NSDictionary *> *syms = [self extractOutlineForTab:tab];
@@ -1494,11 +1541,17 @@ static const CGFloat kLineH     = 21.0;
         return;
     }
 
-    // Status bar Workspace Trust badge click
-    if (!self.zenMode && p.y >= H - kStatusH && p.x >= 280 && p.x <= 410) {
-        self.workspaceTrusted = !self.workspaceTrusted;
-        self.terminalOutput = self.workspaceTrusted ? @"Workspace marked TRUSTED (plugins & tasks enabled).\n" : @"Workspace in RESTRICTED MODE (plugins blocked).\n";
-        [self setNeedsDisplay:YES]; return;
+    // Status bar click: Problems badge (⊗) or Workspace Trust badge
+    if (!self.zenMode && p.y >= H - kStatusH) {
+        if (p.x >= 70 && p.x <= 140) {
+            self.panelOpen = YES; self.panelTab = 1;
+            [self setNeedsDisplay:YES]; return;
+        }
+        if (p.x >= 260 && p.x <= 420) {
+            self.workspaceTrusted = !self.workspaceTrusted;
+            self.terminalOutput = self.workspaceTrusted ? @"Workspace marked TRUSTED (plugins & tasks enabled).\n" : @"Workspace in RESTRICTED MODE (plugins blocked).\n";
+            [self setNeedsDisplay:YES]; return;
+        }
     }
 
     // Sticky Scroll header click -> jump back to function/section
@@ -1537,8 +1590,23 @@ static const CGFloat kLineH     = 21.0;
         }
     }
 
-    // Editor click
+    // Editor click (check color swatch click first)
     if (p.x >= edX + kGutterW && p.x < W - kMinimapW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
+        NSInteger clickedLine = MAX(0, MIN(dit_f20(tab.buf) - 1, self.scrollLine + (NSInteger)((p.y - kTabH - kCrumbH - 6) / kLineH)));
+        int32_t ls = dit_f21(tab.buf, (int32_t)clickedLine), le = dit_f22(tab.buf, (int32_t)clickedLine);
+        NSMutableString *lineStr = [NSMutableString string];
+        for (int32_t i = ls; i < le; i++) [lineStr appendFormat:@"%c", (char)dit_f19(tab.buf, i)];
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"(0x|#)([0-9A-Fa-f]{6})\\b" options:0 error:nil];
+        NSTextCheckingResult *m = [rx firstMatchInString:lineStr options:0 range:NSMakeRange(0, lineStr.length)];
+        if (m) {
+            CGFloat sx = edX + kGutterW + 8 + (m.range.location * [self charWidth]) - 11;
+            if (p.x >= sx - 2 && p.x <= sx + 12) {
+                unsigned int val = 0;
+                [[NSScanner scannerWithString:[lineStr substringWithRange:[m rangeAtIndex:2]]] scanHexInt:&val];
+                [self openColorPickerForLine:(int32_t)clickedLine range:m.range prefix:[lineStr substringWithRange:[m rangeAtIndex:1]] currentColor:colorFromRGB((int32_t)val)];
+                return;
+            }
+        }
         int32_t pos = [self bufferPosFromPoint:p edX:edX];
         dit_f26(tab.buf, pos); dit_f32(tab.sel);
         self.draggingSelection = YES; self.dragAnchor = pos; self.cursorVisible = YES;
@@ -2156,7 +2224,20 @@ static const CGFloat kLineH     = 21.0;
 @end
 
 @implementation DitAppDelegate
+- (void)setupMainMenu {
+    NSMenu *bar = [NSMenu new];
+    NSMenuItem *appItem = [NSMenuItem new];
+    [bar addItem:appItem];
+    NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"DitEditor"];
+    [appMenu addItemWithTitle:@"About DitEditor" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    [appMenu addItemWithTitle:@"Quit DitEditor" action:@selector(terminate:) keyEquivalent:@"q"];
+    appItem.submenu = appMenu;
+    [NSApp setMainMenu:bar];
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    [self setupMainMenu];
     NSRect frame = NSMakeRect(0, 0, 1200, 750);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                               NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
