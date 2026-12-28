@@ -11,8 +11,8 @@ f71 i>i ~ = 0 #0 #13948116 #328965
 ;; f72: theme_sidebar(mode) -> explorer sidebar background
 f72 i>i ~ = 0 #0 #2434342 #15987699
 
-;; f73: theme_status_bg(mode) -> VS Code blue status bar
-f73 i>i ~ = 0 #0 #31257 #31257
+;; f73: theme_status_bg(mode) -> VS Code blue status bar (#007ACC)
+f73 i>i ~ = 0 #0 #31436 #31436
 
 ;; f74: theme_active_line(mode) -> current line highlight
 f74 i>i ~ = 0 #0 #2631720 #15395562

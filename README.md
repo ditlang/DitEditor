@@ -2,7 +2,13 @@
 
 An ultra-compact, deterministic code editor — designed as a lightweight alternative to **Visual Studio Code** — written **purely in [Dit](https://github.com/ditlang/Dit)**.
 
-Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of JavaScript, **DitEditor** compiles its gap buffer, line index, selection/viewport state, undo/redo stack, syntax lexer, search/bracket matcher, multi-tab manager, split-pane layout, bracket diagnostics, VT100 keyboard decoder, command palette, file I/O helpers, theme tokens, and ANSI terminal renderer straight into a standalone native binary (**~36–37 KB**) with zero C, zero ncurses, and zero external runtime dependencies.
+Instead of shipping Electron, Chromium, Node.js, and hundreds of megabytes of JavaScript, **DitEditor** compiles its gap buffer, line index, selection/viewport state, undo/redo stack, syntax lexer, search/bracket matcher, multi-tab manager, split-pane layout, bracket diagnostics, VT100 keyboard decoder, command palette, file I/O helpers, theme tokens, ANSI renderer, and **pure-Dit VS Code desktop window rasterizer** straight into a standalone native binary (**~36–37 KB**) with zero C, zero ncurses, and zero external runtime dependencies.
+
+## Rendered Pure-Dit Desktop Window (960×560)
+
+Every pixel below was rendered directly by a standalone pure-Dit binary (`./diteditor desktop`, scanline streaming with `< 1 KB` RAM):
+
+![DitEditor Desktop Window](docs/desktop.png)
 
 ## Features & Modules (`src/`)
 
@@ -41,6 +47,7 @@ Requires the [Dit](https://github.com/ditlang/Dit) compiler (`dit` on `PATH`, at
 ./diteditor check                  # Type & effect check all 18 .dt files
 ./diteditor test                   # Run 114/114 deterministic assertions
 ./diteditor run                    # Run the full-feature ANSI editor demo
+./diteditor desktop                # Render 960x560 VS Code desktop window (PPM/PNG; OPEN=1 to launch on macOS)
 ./diteditor interactive            # Run stdin-driven interactive editing session
 ./diteditor build demo             # Compile demo to build/diteditor
 ./diteditor build interactive      # Compile interactive binary

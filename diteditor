@@ -45,7 +45,7 @@ Examples:
 EOF
     ;;
   check)
-    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/tabs.dt src/layout.dt src/diag.dt src/input.dt src/palette.dt src/fs.dt src/render.dt examples/demo.dt examples/interactive.dt tests/core_test.dt; do
+    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/tabs.dt src/layout.dt src/diag.dt src/input.dt src/palette.dt src/fs.dt src/font.dt src/desktop.dt src/render.dt examples/demo.dt examples/interactive.dt examples/desktop.dt tests/core_test.dt; do
       echo "checking $f"
       "$DIT_BIN" check "$f"
     done
@@ -58,6 +58,25 @@ EOF
     ;;
   interactive)
     "$DIT_BIN" run examples/interactive.dt
+    ;;
+  desktop)
+    OUT="${1:-build/diteditor-desktop.ppm}"
+    PNG="${OUT%.ppm}.png"
+    BIN="build/diteditor-desktop"
+    mkdir -p build "$(dirname "$OUT")"
+    "$DIT_BIN" build examples/desktop.dt "$BIN"
+    "$BIN" > "$OUT"
+    if command -v sips >/dev/null 2>&1; then
+      sips -s format png "$OUT" --out "$PNG" >/dev/null
+      echo "rendered: $PNG"
+      ls -lh "$PNG"
+      if [ "${OPEN:-0}" = "1" ] && command -v open >/dev/null 2>&1; then
+        open "$PNG"
+      fi
+    else
+      echo "rendered: $OUT"
+      ls -lh "$OUT"
+    fi
     ;;
   build)
     TARGET="${1:-demo}"
