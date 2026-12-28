@@ -248,6 +248,7 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) int32_t fold;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *gitAddedLines;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *gitModLines;
+@property (nonatomic, assign) BOOL pinned;
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, copy) NSString *title;
 @end
@@ -332,6 +333,14 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, copy) NSString *peekTitle;
 @property (nonatomic, copy) NSString *peekBody;
 @property (nonatomic, assign) BOOL diffColoredMode;
+
+// v0.8.0 features: Markdown Preview, Screencast Mode, Centered Layout, Regex Find
+@property (nonatomic, assign) BOOL mdPreviewOpen;
+@property (nonatomic, assign) BOOL screencastMode;
+@property (nonatomic, copy) NSString *lastKeyText;
+@property (nonatomic, assign) CFAbsoluteTime lastKeyTime;
+@property (nonatomic, assign) BOOL centeredLayout;
+@property (nonatomic, assign) BOOL findRegex;
 @end
 
 static const CGFloat kActivityW = 52.0;
@@ -444,6 +453,12 @@ static const CGFloat kLineH     = 21.0;
         _peekTitle = @"";
         _peekBody = @"";
         _diffColoredMode = NO;
+        _mdPreviewOpen = NO;
+        _screencastMode = NO;
+        _lastKeyText = @"";
+        _lastKeyTime = 0;
+        _centeredLayout = NO;
+        _findRegex = NO;
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -925,6 +940,11 @@ static const CGFloat kLineH     = 21.0;
 
 - (void)closeTabAtIndex:(NSInteger)idx {
     if (self.tabs.count <= 1 || idx < 0 || idx >= (NSInteger)self.tabs.count) return;
+    if (self.tabs[(NSUInteger)idx].pinned) {
+        self.panelOpen = YES; self.panelTab = 0;
+        self.terminalOutput = @"Tab is pinned (Opt+P to unpin before closing).\n";
+        [self setNeedsDisplay:YES]; return;
+    }
     [self.tabs removeObjectAtIndex:(NSUInteger)idx];
     dit_f108(self.tabMgr, (int32_t)idx);
     self.scrollLine = 0;
@@ -951,6 +971,13 @@ static const CGFloat kLineH     = 21.0;
     DitTab *tab = [self activeTab];
     if (!tab || self.findQuery.length == 0) return;
     NSString *text = [self bufferText:tab.buf];
+    if (self.findRegex) {
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:self.findQuery options:NSRegularExpressionCaseInsensitive error:nil];
+        if (!rx) return;
+        NSArray<NSTextCheckingResult *> *ms = [rx matchesInString:text options:0 range:NSMakeRange(0, text.length)];
+        for (NSTextCheckingResult *m in ms) [self.findMatches addObject:@(m.range.location)];
+        return;
+    }
     NSRange r = NSMakeRange(0, text.length);
     while (r.location < text.length) {
         NSRange f = [text rangeOfString:self.findQuery options:NSCaseInsensitiveSearch range:r];
@@ -1183,6 +1210,19 @@ static const CGFloat kLineH     = 21.0;
         }
     }
 
+    // Screencast Mode keystroke capture
+    if (self.screencastMode) {
+        NSMutableString *ks = [NSMutableString string];
+        if (mods & NSEventModifierFlagCommand) [ks appendString:@"Cmd+"];
+        if (mods & NSEventModifierFlagOption) [ks appendString:@"Opt+"];
+        if (mods & NSEventModifierFlagControl) [ks appendString:@"Ctrl+"];
+        if (mods & NSEventModifierFlagShift) [ks appendString:@"Shift+"];
+        NSString *kn = keyCode == 36 ? @"Enter" : keyCode == 53 ? @"Esc" : keyCode == 51 ? @"Backspace" : keyCode == 48 ? @"Tab" : (chars.length > 0 ? [chars uppercaseString] : @"");
+        [ks appendString:kn];
+        self.lastKeyText = ks;
+        self.lastKeyTime = CFAbsoluteTimeGetCurrent();
+    }
+
     // 6. Global Ctrl & Option shortcuts
     if ((mods & NSEventModifierFlagControl) && [chars isEqualToString:@"g"]) {
         self.gotoLineVisible = YES; [self.gotoLineQuery setString:@""]; [self setNeedsDisplay:YES]; return;
@@ -1191,6 +1231,10 @@ static const CGFloat kLineH     = 21.0;
         if ([chars isEqualToString:@"z"]) { self.wordWrap = !self.wordWrap; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"w"]) { self.renderWhitespace = !self.renderWhitespace; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"d"]) { [self openColoredDiffForActiveFile]; return; }
+        if ([chars isEqualToString:@"s"]) { self.screencastMode = !self.screencastMode; self.lastKeyText = self.screencastMode ? @"Screencast ON" : @""; self.lastKeyTime = CFAbsoluteTimeGetCurrent(); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"p"]) { tab.pinned = !tab.pinned; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"c"]) { self.centeredLayout = !self.centeredLayout; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"r"]) { self.findRegex = !self.findRegex; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { [self formatActiveDocument]; return; }
         if (keyCode == 111) { [self peekDefinitionUnderCursor]; return; }
     }
@@ -1199,6 +1243,7 @@ static const CGFloat kLineH     = 21.0;
     // 7. Global Cmd shortcuts
     if (mods & NSEventModifierFlagCommand) {
         if ([chars isEqualToString:@"p"] && (mods & NSEventModifierFlagShift)) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"v"] && (mods & NSEventModifierFlagShift)) { self.mdPreviewOpen = !self.mdPreviewOpen; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"p"]) { self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen]; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"\r"] && (mods & NSEventModifierFlagShift)) { self.zenMode = !self.zenMode; [self setNeedsDisplay:YES]; return; }
         if (keyCode == 36 && (mods & NSEventModifierFlagShift)) { self.zenMode = !self.zenMode; [self setNeedsDisplay:YES]; return; }
@@ -1402,6 +1447,12 @@ static const CGFloat kLineH     = 21.0;
             }
         }
         return;
+    }
+
+    // Command Center pill click in breadcrumb bar -> opens Quick Open
+    if (!self.zenMode && p.y >= kTabH && p.y < kTabH + kCrumbH && p.x > W / 2 - 140 && p.x < W / 2 + 140) {
+        self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen];
+        [self setNeedsDisplay:YES]; return;
     }
 
     // Tab bar clicks
@@ -1764,7 +1815,7 @@ static const CGFloat kLineH     = 21.0;
             [borderColor setFill]; NSRectFill(NSMakeRect(tx + kTabW - 1, 0, 1, kTabH));
             [fileBadgeColor(t.title ?: @"") setFill];
             [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(tx + 12, 16, 6.5, 6.5)] fill];
-            NSString *lbl = dit_f81(t.ed) ? [NSString stringWithFormat:@"%@  ●", t.title] : t.title;
+            NSString *lbl = [NSString stringWithFormat:@"%@%@%@", t.pinned ? @"• " : @"", t.title ?: @"", dit_f81(t.ed) ? @"  ●" : @""];
             [lbl drawAtPoint:NSMakePoint(tx + 24, 11) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
             if (self.tabs.count > 1 && (act || hov)) {
                 [@"×" drawAtPoint:NSMakePoint(tx + kTabW - 19, 10) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:14.0], NSForegroundColorAttributeName: gutterFg}];
@@ -1773,22 +1824,49 @@ static const CGFloat kLineH     = 21.0;
         }
         [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH - 1, W - edX, 1));
 
-    // Breadcrumb
+    // Breadcrumb + Command Center pill
     NSString *crumb = [NSString stringWithFormat:@"DitEditor  ›  %@%@", tab.title, self.splitEnabled ? @"   [Split View — Cmd+\\]" : @""];
-    [crumb drawAtPoint:NSMakePoint(edX + 14, kTabH + 4) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+    [crumb drawAtPoint:NSMakePoint(edX + 14, kTabH + 6) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
+    drawRoundedBox(NSMakeRect(W / 2 - 135, kTabH + 4, 270, 20), 6, sidebarColor, colorFromRGB(0x3F3F44));
+    [@"Search files & commands...  Cmd+P" drawAtPoint:NSMakePoint(W / 2 - 102, kTabH + 7) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11.0], NSForegroundColorAttributeName: gutterFg}];
     [borderColor setFill]; NSRectFill(NSMakeRect(edX, kTabH + kCrumbH - 1, W - edX, 1));
     }
 
-    // Editor pane(s) driven by pure-Dit dit_f115 layout_pane_w
+    // Editor pane(s) driven by pure-Dit dit_f115 layout_pane_w (+ Centered Layout / Markdown Preview)
     CGFloat edTop = topChromeH + 6;
     CGFloat edH = H - edTop - bottomH;
     CGFloat edRight = W - mmW;
     CGFloat totalEdW = MAX(100, edRight - edX);
-    if (self.splitEnabled && self.tabs.count >= 2) {
+    if (self.mdPreviewOpen) {
+        CGFloat paneW = totalEdW / 2.0;
+        [self drawEditorPane:tab x:edX y:edTop w:paneW h:edH isPrimary:YES mode:mode];
+        [borderColor setFill]; NSRectFill(NSMakeRect(edX + paneW, topChromeH, 1, edH + 6));
+        CGFloat mx = edX + paneW + 18, my = edTop + 4;
+        [@"MARKDOWN PREVIEW  (Cmd+Shift+V)" drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: accentColor}];
+        my += 22;
+        NSString *mdText = [self bufferText:tab.buf];
+        for (NSString *ml in [mdText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+            if (my > H - bottomH - 18) break;
+            if ([ml hasPrefix:@"### "]) {
+                [[ml substringFromIndex:4] drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}]; my += 22;
+            } else if ([ml hasPrefix:@"## "]) {
+                [[ml substringFromIndex:3] drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: fgColor}]; my += 24;
+            } else if ([ml hasPrefix:@"# "]) {
+                [[ml substringFromIndex:2] drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:20 weight:NSFontWeightBold], NSForegroundColorAttributeName: fgColor}]; my += 30;
+            } else if ([ml hasPrefix:@"- "] || [ml hasPrefix:@"* "]) {
+                [[@"• " stringByAppendingString:[ml substringFromIndex:2]] drawAtPoint:NSMakePoint(mx + 8, my) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: fgColor}]; my += 18;
+            } else {
+                [ml drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}]; my += 18;
+            }
+        }
+    } else if (self.splitEnabled && self.tabs.count >= 2) {
         CGFloat paneW = totalEdW / 2.0;
         [self drawEditorPane:tab x:edX y:edTop w:paneW h:edH isPrimary:YES mode:mode];
         [borderColor setFill]; NSRectFill(NSMakeRect(edX + paneW, kTabH + kCrumbH, 1, edH + 6));
         [self drawEditorPane:[self secondaryTab] x:edX + paneW + 1 y:edTop w:paneW - 1 h:edH isPrimary:NO mode:mode];
+    } else if (self.centeredLayout && totalEdW > 640) {
+        CGFloat cw = MIN(760, totalEdW - 120);
+        [self drawEditorPane:tab x:edX + (totalEdW - cw) / 2.0 y:edTop w:cw h:edH isPrimary:YES mode:mode];
     } else {
         [self drawEditorPane:tab x:edX y:edTop w:totalEdW h:edH isPrimary:YES mode:mode];
     }
@@ -1854,6 +1932,8 @@ static const CGFloat kLineH     = 21.0;
         [accentColor setFill]; NSRectFill(NSMakeRect(fr.origin.x, fr.origin.y, fw, 1.5));
         NSString *mInfo = self.findMatches.count > 0 ? [NSString stringWithFormat:@"%ld/%lu", (long)(self.findCurrent % (NSInteger)self.findMatches.count) + 1, (unsigned long)self.findMatches.count] : @"0/0";
         [[NSString stringWithFormat:@"Find: %@%@", self.findQuery, !self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        drawRoundedBox(NSMakeRect(fr.origin.x + fw - 74, fr.origin.y + 6, 24, 18), 4, self.findRegex ? statusColor : bgColor, borderColor);
+        [@".*" drawAtPoint:NSMakePoint(fr.origin.x + fw - 68, fr.origin.y + 7) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: self.findRegex ? [NSColor whiteColor] : gutterFg}];
         [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
         [[NSString stringWithFormat:@"Repl: %@%@", self.replaceQuery, self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         [@"Tab:switch  Cmd+↵:All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 134, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0], NSForegroundColorAttributeName: gutterFg}];
@@ -1975,6 +2055,16 @@ static const CGFloat kLineH     = 21.0;
             [cmds[i] drawAtPoint:NSMakePoint(pr.origin.x + 16, iy + 2) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: ((int32_t)i == selIdx) ? [NSColor whiteColor] : fgColor}];
             iy += 26;
         }
+    }
+
+    // Screencast Mode floating keystroke pill (Opt+S)
+    if (self.screencastMode && self.lastKeyText.length > 0 && (CFAbsoluteTimeGetCurrent() - self.lastKeyTime) < 1.8) {
+        NSDictionary *ka = @{NSFontAttributeName: [NSFont systemFontOfSize:18 weight:NSFontWeightBold], NSForegroundColorAttributeName: [NSColor whiteColor]};
+        NSSize ks = [self.lastKeyText sizeWithAttributes:ka];
+        CGFloat kw = ks.width + 32, kh = 38;
+        NSRect kr = NSMakeRect((W - kw) / 2, H - bottomH - 58, kw, kh);
+        drawRoundedBox(kr, 10, [NSColor colorWithWhite:0.08 alpha:0.86], accentColor);
+        [self.lastKeyText drawAtPoint:NSMakePoint(kr.origin.x + 16, kr.origin.y + 8) withAttributes:ka];
     }
 
     // Status Bar
