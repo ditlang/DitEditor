@@ -859,16 +859,20 @@ static const CGFloat kLineH     = 21.0;
     NSString *sym = [all substringWithRange:NSMakeRange(s, e - s)];
     NSAlert *a = [NSAlert new];
     a.messageText = [NSString stringWithFormat:@"Rename Symbol '%@'", sym];
+    a.informativeText = @"Uses exact word-boundary matching (\\b) so similar names like f10 stay untouched.";
     NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
     tf.stringValue = sym;
     a.accessoryView = tf;
     [a addButtonWithTitle:@"Rename"];
     [a addButtonWithTitle:@"Cancel"];
     if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0 && ![tf.stringValue isEqualToString:sym]) {
-        NSString *updated = [all stringByReplacingOccurrencesOfString:sym withString:tf.stringValue];
+        NSString *pat = [NSString stringWithFormat:@"\\b%@\\b", [NSRegularExpression escapedPatternForString:sym]];
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:pat options:0 error:nil];
+        NSUInteger count = [rx numberOfMatchesInString:all options:0 range:NSMakeRange(0, all.length)];
+        NSString *updated = [rx stringByReplacingMatchesInString:all options:0 range:NSMakeRange(0, all.length) withTemplate:tf.stringValue];
         [self replaceBufferText:tab withText:updated];
         self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = NO;
-        self.terminalOutput = [NSString stringWithFormat:@"Renamed '%@' -> '%@' in %@.\n", sym, tf.stringValue, tab.title];
+        self.terminalOutput = [NSString stringWithFormat:@"Renamed %lu exact occurrence(s) of '%@' -> '%@' in %@.\n", (unsigned long)count, sym, tf.stringValue, tab.title];
         [self updateWindowTitle];
         [self setNeedsDisplay:YES];
     }
@@ -1449,6 +1453,30 @@ static const CGFloat kLineH     = 21.0;
         return;
     }
 
+    // Clickable Find bar controls (.* Regex pill & Replace All button)
+    if (self.findOpen && !self.zenMode) {
+        CGFloat mmW = self.showMinimap ? kMinimapW : 0;
+        CGFloat fw = 320, fh = 60;
+        NSRect fr = NSMakeRect(W - mmW - fw - 12, kTabH + kCrumbH + 6, fw, fh);
+        if (NSPointInRect(p, fr)) {
+            if (p.y < fr.origin.y + 28) {
+                self.replaceFocus = NO;
+                if (p.x >= fr.origin.x + fw - 76 && p.x <= fr.origin.x + fw - 48) {
+                    self.findRegex = !self.findRegex;
+                    [self recomputeFindMatches];
+                }
+            } else {
+                self.replaceFocus = YES;
+                if (p.x >= fr.origin.x + fw - 78) {
+                    [self replaceAllMatches];
+                    return;
+                }
+            }
+            [self setNeedsDisplay:YES];
+            return;
+        }
+    }
+
     // Command Center pill click in breadcrumb bar -> opens Quick Open
     if (!self.zenMode && p.y >= kTabH && p.y < kTabH + kCrumbH && p.x > W / 2 - 140 && p.x < W / 2 + 140) {
         self.quickOpenVisible = YES; [self.quickOpenQuery setString:@""]; [self recomputeQuickOpen];
@@ -1550,11 +1578,11 @@ static const CGFloat kLineH     = 21.0;
     int32_t selEnd     = hasSel ? dit_f35(tab.sel) : -1;
     NSInteger startL   = isPrimary ? self.scrollLine : 0;
     NSInteger visLines = MAX(1, (NSInteger)(ph / kLineH));
+    NSInteger row = 0;
+    NSInteger maxCols = MAX(20, (NSInteger)((pw - kGutterW - 18) / MAX(1.0, charW)));
 
-    for (NSInteger r = 0; r < visLines; r++) {
-        int32_t li = (int32_t)(startL + r);
-        if (li >= totalLines) break;
-        CGFloat y = py + r * kLineH;
+    for (int32_t li = (int32_t)startL; li < totalLines && row < visLines; li++) {
+        CGFloat y = py + row * kLineH;
         if (isPrimary && li == curLine) {
             [activeLineBg setFill];
             NSRectFill(NSMakeRect(px, y, pw, kLineH));
@@ -1585,8 +1613,17 @@ static const CGFloat kLineH     = 21.0;
         BOOL inComment = NO, inString = NO;
         int32_t brDepth = 0;
         CGFloat cx = px + kGutterW + 8;
+        NSInteger colOnRow = 0;
         for (int32_t p = ls; p < le; p++) {
-            if (cx > px + pw - 8) break;
+            if (self.wordWrap && colOnRow >= maxCols) {
+                row++;
+                if (row >= visLines) break;
+                y = py + row * kLineH;
+                cx = px + kGutterW + 8;
+                colOnRow = 0;
+            } else if (!self.wordWrap && cx > px + pw - 8) {
+                break;
+            }
             if (hasSel && p >= selStart && p < selEnd) {
                 [selBg setFill]; NSRectFill(NSMakeRect(cx, y, charW + 0.5, kLineH));
             } else if (isPrimary && self.findOpen && self.findQuery.length > 0) {
@@ -1619,6 +1656,7 @@ static const CGFloat kLineH     = 21.0;
             NSColor *dc = (self.renderWhitespace && ch == ' ') ? [gutterFg colorWithAlphaComponent:0.55] : cc;
             [disp drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: dc}];
             cx += charW;
+            colOnRow++;
         }
         // Inline Color Picker Swatch for #RRGGBB or 0xRRGGBB literals
         NSMutableString *lineStr = [NSMutableString string];
@@ -1643,6 +1681,19 @@ static const CGFloat kLineH     = 21.0;
                     NSRectFill(NSMakeRect(px + kGutterW + 8 + (cp - ls) * charW, y + 1, 2.0, kLineH - 2));
                 }
             }
+        }
+        row++;
+        // Pure-Dit Code Folding: skip child lines while this header is folded
+        if (dit_f193(ch0, ch1) && dit_f191(tab.fold, li)) {
+            int32_t nxt = li + 1;
+            while (nxt < totalLines) {
+                int32_t ns = dit_f21(tab.buf, nxt), ne = dit_f22(tab.buf, nxt);
+                int32_t nc0 = (ns < ne) ? dit_f19(tab.buf, ns) : 0;
+                int32_t nc1 = (ns + 1 < ne) ? dit_f19(tab.buf, ns + 1) : 0;
+                if (dit_f193(nc0, nc1)) break;
+                nxt++;
+            }
+            li = nxt - 1;
         }
     }
 }
@@ -1845,9 +1896,24 @@ static const CGFloat kLineH     = 21.0;
         [@"MARKDOWN PREVIEW  (Cmd+Shift+V)" drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: accentColor}];
         my += 22;
         NSString *mdText = [self bufferText:tab.buf];
+        BOOL inFence = NO;
         for (NSString *ml in [mdText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
             if (my > H - bottomH - 18) break;
-            if ([ml hasPrefix:@"### "]) {
+            if ([ml hasPrefix:@"```"]) {
+                inFence = !inFence;
+                my += 8;
+                continue;
+            }
+            if (inFence) {
+                drawRoundedBox(NSMakeRect(mx - 4, my - 1, paneW - 36, 17), 3, colorFromRGB(0x252526), nil);
+                [ml drawAtPoint:NSMakePoint(mx + 4, my) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: colorFromRGB(0x9CDCFE)}];
+                my += 17;
+            } else if ([ml hasPrefix:@"---"]) {
+                [borderColor setFill]; NSRectFill(NSMakeRect(mx, my + 8, paneW - 44, 1)); my += 16;
+            } else if ([ml hasPrefix:@"> "]) {
+                [accentColor setFill]; NSRectFill(NSMakeRect(mx, my + 1, 3, 15));
+                [[ml substringFromIndex:2] drawAtPoint:NSMakePoint(mx + 10, my) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}]; my += 19;
+            } else if ([ml hasPrefix:@"### "]) {
                 [[ml substringFromIndex:4] drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}]; my += 22;
             } else if ([ml hasPrefix:@"## "]) {
                 [[ml substringFromIndex:3] drawAtPoint:NSMakePoint(mx, my) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: fgColor}]; my += 24;
@@ -1936,7 +2002,8 @@ static const CGFloat kLineH     = 21.0;
         [@".*" drawAtPoint:NSMakePoint(fr.origin.x + fw - 68, fr.origin.y + 7) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: self.findRegex ? [NSColor whiteColor] : gutterFg}];
         [mInfo drawAtPoint:NSMakePoint(fr.origin.x + fw - 44, fr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiFont, NSForegroundColorAttributeName: gutterFg}];
         [[NSString stringWithFormat:@"Repl: %@%@", self.replaceQuery, self.replaceFocus ? @"_" : @""] drawAtPoint:NSMakePoint(fr.origin.x + 10, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
-        [@"Tab:switch  Cmd+↵:All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 134, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0], NSForegroundColorAttributeName: gutterFg}];
+        drawRoundedBox(NSMakeRect(fr.origin.x + fw - 76, fr.origin.y + 31, 68, 20), 4, statusColor, nil);
+        [@"Replace All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 70, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: [NSColor whiteColor]}];
     }
 
     // Bottom panel
