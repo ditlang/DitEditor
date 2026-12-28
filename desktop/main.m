@@ -1590,6 +1590,19 @@ static const CGFloat kLineH     = 21.0;
         }
     }
 
+    // Double-click selects word under cursor
+    if (event.clickCount == 2 && p.x >= edX + kGutterW && p.x < W - kMinimapW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
+        int32_t pos = [self bufferPosFromPoint:p edX:edX];
+        int32_t len = dit_f14(tab.buf);
+        int32_t s = pos, e = pos;
+        while (s > 0 && (isalnum(dit_f19(tab.buf, s - 1)) || dit_f19(tab.buf, s - 1) == '_')) s--;
+        while (e < len && (isalnum(dit_f19(tab.buf, e)) || dit_f19(tab.buf, e) == '_')) e++;
+        dit_f26(tab.buf, e);
+        dit_f31(tab.sel, s, e);
+        [self setNeedsDisplay:YES];
+        return;
+    }
+
     // Editor click (check color swatch click first)
     if (p.x >= edX + kGutterW && p.x < W - kMinimapW && p.y >= kTabH + kCrumbH && p.y < H - bottomH) {
         NSInteger clickedLine = MAX(0, MIN(dit_f20(tab.buf) - 1, self.scrollLine + (NSInteger)((p.y - kTabH - kCrumbH - 6) / kLineH)));
@@ -2224,15 +2237,76 @@ static const CGFloat kLineH     = 21.0;
 @end
 
 @implementation DitAppDelegate
+- (void)menuAction:(NSMenuItem *)sender {
+    DitEditorView *v = self.editorView;
+    DitTab *tab = [v activeTab];
+    if (!v || !tab) return;
+    switch (sender.tag) {
+        case 1: [v newScratchTab]; break;
+        case 2: [v openFolderDialog]; break;
+        case 3: [v saveActiveFile]; break;
+        case 4: [v closeActiveTab]; break;
+        case 5: dit_f87(tab.ed, 5, 0); [v updateWindowTitle]; break;
+        case 6: dit_f87(tab.ed, 6, 0); [v updateWindowTitle]; break;
+        case 7: dit_f31(tab.sel, 0, dit_f14(tab.buf)); break;
+        case 8: v.findOpen = YES; v.replaceFocus = NO; [v recomputeFindMatches]; break;
+        case 9: dit_f87(tab.ed, 9, 0); break;
+        case 10: dit_f87(tab.ed, 8, 0); break;
+        case 11: v.zenMode = !v.zenMode; break;
+        case 12: v.splitEnabled = !v.splitEnabled; dit_f111(v.layoutGeo, v.splitEnabled ? 1 : 0); break;
+        case 13: v.mdPreviewOpen = !v.mdPreviewOpen; break;
+        case 14: dit_f142(v.palette); break;
+        case 15: [v runDitCheck]; return;
+        case 16: [v runDitTests]; return;
+        default: break;
+    }
+    [v setNeedsDisplay:YES];
+}
+
 - (void)setupMainMenu {
     NSMenu *bar = [NSMenu new];
-    NSMenuItem *appItem = [NSMenuItem new];
-    [bar addItem:appItem];
+
+    NSMenuItem *appItem = [NSMenuItem new]; [bar addItem:appItem];
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"DitEditor"];
     [appMenu addItemWithTitle:@"About DitEditor" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [appMenu addItem:[NSMenuItem separatorItem]];
     [appMenu addItemWithTitle:@"Quit DitEditor" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;
+
+    NSMenuItem *fileItem = [NSMenuItem new]; [bar addItem:fileItem];
+    NSMenu *fileMenu = [[NSMenu alloc] initWithTitle:@"File"];
+    NSMenuItem *mi;
+    mi = [fileMenu addItemWithTitle:@"New Tab" action:@selector(menuAction:) keyEquivalent:@"n"]; mi.target = self; mi.tag = 1;
+    mi = [fileMenu addItemWithTitle:@"Open Folder..." action:@selector(menuAction:) keyEquivalent:@"O"]; mi.target = self; mi.tag = 2;
+    mi = [fileMenu addItemWithTitle:@"Save" action:@selector(menuAction:) keyEquivalent:@"s"]; mi.target = self; mi.tag = 3;
+    mi = [fileMenu addItemWithTitle:@"Close Tab" action:@selector(menuAction:) keyEquivalent:@"w"]; mi.target = self; mi.tag = 4;
+    fileItem.submenu = fileMenu;
+
+    NSMenuItem *editItem = [NSMenuItem new]; [bar addItem:editItem];
+    NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    mi = [editMenu addItemWithTitle:@"Undo" action:@selector(menuAction:) keyEquivalent:@"z"]; mi.target = self; mi.tag = 5;
+    mi = [editMenu addItemWithTitle:@"Redo" action:@selector(menuAction:) keyEquivalent:@"Z"]; mi.target = self; mi.tag = 6;
+    [editMenu addItem:[NSMenuItem separatorItem]];
+    mi = [editMenu addItemWithTitle:@"Select All" action:@selector(menuAction:) keyEquivalent:@"a"]; mi.target = self; mi.tag = 7;
+    mi = [editMenu addItemWithTitle:@"Find" action:@selector(menuAction:) keyEquivalent:@"f"]; mi.target = self; mi.tag = 8;
+    editItem.submenu = editMenu;
+
+    NSMenuItem *viewItem = [NSMenuItem new]; [bar addItem:viewItem];
+    NSMenu *viewMenu = [[NSMenu alloc] initWithTitle:@"View"];
+    mi = [viewMenu addItemWithTitle:@"Toggle Sidebar" action:@selector(menuAction:) keyEquivalent:@"b"]; mi.target = self; mi.tag = 9;
+    mi = [viewMenu addItemWithTitle:@"Toggle Theme" action:@selector(menuAction:) keyEquivalent:@"t"]; mi.target = self; mi.tag = 10;
+    mi = [viewMenu addItemWithTitle:@"Toggle Zen Mode" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 11;
+    mi = [viewMenu addItemWithTitle:@"Toggle Split Editor" action:@selector(menuAction:) keyEquivalent:@"\\"]; mi.target = self; mi.tag = 12;
+    mi = [viewMenu addItemWithTitle:@"Markdown Preview" action:@selector(menuAction:) keyEquivalent:@"V"]; mi.target = self; mi.tag = 13;
+    mi = [viewMenu addItemWithTitle:@"Command Palette" action:@selector(menuAction:) keyEquivalent:@"P"]; mi.target = self; mi.tag = 14;
+    viewItem.submenu = viewMenu;
+
+    NSMenuItem *runItem = [NSMenuItem new]; [bar addItem:runItem];
+    NSMenu *runMenu = [[NSMenu alloc] initWithTitle:@"Run"];
+    mi = [runMenu addItemWithTitle:@"Run Check" action:@selector(menuAction:) keyEquivalent:@"r"]; mi.target = self; mi.tag = 15;
+    mi = [runMenu addItemWithTitle:@"Run Tests" action:@selector(menuAction:) keyEquivalent:@""]; mi.target = self; mi.tag = 16;
+    runItem.submenu = runMenu;
+
     [NSApp setMainMenu:bar];
 }
 
