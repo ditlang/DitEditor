@@ -324,6 +324,14 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) BOOL gotoLineVisible;
 @property (nonatomic, strong) NSMutableString *gotoLineQuery;
 @property (nonatomic, assign) NSPoint hoverPoint;
+
+// Power-user editor features (v0.7.0)
+@property (nonatomic, assign) BOOL renderWhitespace;
+@property (nonatomic, assign) BOOL wordWrap;
+@property (nonatomic, assign) BOOL peekVisible;
+@property (nonatomic, copy) NSString *peekTitle;
+@property (nonatomic, copy) NSString *peekBody;
+@property (nonatomic, assign) BOOL diffColoredMode;
 @end
 
 static const CGFloat kActivityW = 52.0;
@@ -430,6 +438,12 @@ static const CGFloat kLineH     = 21.0;
         _historyEntries = [NSMutableArray array];
         _lastTestStatus = @"";
         _stickyScrollTargetLine = -1;
+        _renderWhitespace = NO;
+        _wordWrap = NO;
+        _peekVisible = NO;
+        _peekTitle = @"";
+        _peekBody = @"";
+        _diffColoredMode = NO;
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -797,6 +811,94 @@ static const CGFloat kLineH     = 21.0;
     return items;
 }
 
+- (void)formatActiveDocument {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *text = [self bufferText:tab.buf];
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        NSRange lead = [line rangeOfCharacterFromSet:[[NSCharacterSet whitespaceCharacterSet] invertedSet]];
+        NSString *prefix = (lead.location == NSNotFound) ? @"" : [line substringToIndex:lead.location];
+        prefix = [prefix stringByReplacingOccurrencesOfString:@"\t" withString:[@"  " substringToIndex:MIN((NSUInteger)2, (NSUInteger)self.tabSize)]];
+        [out addObject:trimmed.length > 0 ? [prefix stringByAppendingString:trimmed] : @""];
+    }
+    NSString *formatted = [[out componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
+    [self replaceBufferText:tab withText:formatted];
+    self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = NO;
+    self.terminalOutput = [NSString stringWithFormat:@"Formatted %@ (%lu lines).\n", tab.title, (unsigned long)out.count];
+    [self updateWindowTitle];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)renameSymbolUnderCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    int32_t pos = dit_f12(tab.buf), len = dit_f14(tab.buf);
+    int32_t s = pos, e = pos;
+    while (s > 0 && (isalnum(dit_f19(tab.buf, s - 1)) || dit_f19(tab.buf, s - 1) == '_')) s--;
+    while (e < len && (isalnum(dit_f19(tab.buf, e)) || dit_f19(tab.buf, e) == '_')) e++;
+    if (e <= s) return;
+    NSString *all = [self bufferText:tab.buf];
+    if (e > (int32_t)all.length) return;
+    NSString *sym = [all substringWithRange:NSMakeRange(s, e - s)];
+    NSAlert *a = [NSAlert new];
+    a.messageText = [NSString stringWithFormat:@"Rename Symbol '%@'", sym];
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    tf.stringValue = sym;
+    a.accessoryView = tf;
+    [a addButtonWithTitle:@"Rename"];
+    [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn && tf.stringValue.length > 0 && ![tf.stringValue isEqualToString:sym]) {
+        NSString *updated = [all stringByReplacingOccurrencesOfString:sym withString:tf.stringValue];
+        [self replaceBufferText:tab withText:updated];
+        self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = NO;
+        self.terminalOutput = [NSString stringWithFormat:@"Renamed '%@' -> '%@' in %@.\n", sym, tf.stringValue, tab.title];
+        [self updateWindowTitle];
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)peekDefinitionUnderCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    int32_t pos = dit_f12(tab.buf), len = dit_f14(tab.buf);
+    int32_t s = pos, e = pos;
+    while (s > 0 && isalnum(dit_f19(tab.buf, s - 1))) s--;
+    while (e < len && isalnum(dit_f19(tab.buf, e))) e++;
+    if (e <= s) return;
+    NSString *all = [self bufferText:tab.buf];
+    if (e > (int32_t)all.length) return;
+    NSString *tok = [all substringWithRange:NSMakeRange(s, e - s)];
+    NSString *needle = ([tok hasPrefix:@"c"] && tok.length > 1) ? [@"f" stringByAppendingString:[tok substringFromIndex:1]] : tok;
+    NSArray<NSString *> *lines = [all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    for (NSUInteger i = 0; i < lines.count; i++) {
+        NSString *ln = lines[i];
+        if ([ln hasPrefix:[needle stringByAppendingString:@" "]]) {
+            NSUInteger end = MIN(lines.count, i + 4);
+            self.peekVisible = YES;
+            self.peekTitle = [NSString stringWithFormat:@"Peek Definition: %@ (%@:%lu)", needle, tab.title, (unsigned long)(i + 1)];
+            self.peekBody = [[lines subarrayWithRange:NSMakeRange(i, end - i)] componentsJoinedByString:@"\n"];
+            [self setNeedsDisplay:YES];
+            return;
+        }
+    }
+    self.peekVisible = YES;
+    self.peekTitle = [NSString stringWithFormat:@"Peek Definition: %@", needle];
+    self.peekBody = @"(No local definition found in active tab)";
+    [self setNeedsDisplay:YES];
+}
+
+- (void)openColoredDiffForActiveFile {
+    DitTab *tab = [self activeTab];
+    if (!tab || !tab.path) return;
+    NSString *rel = [tab.path hasPrefix:self.workspaceDir] ? [tab.path substringFromIndex:self.workspaceDir.length + 1] : tab.path;
+    NSString *out = runShell([NSString stringWithFormat:@"git diff -- \"%@\"", rel], self.workspaceDir);
+    self.panelOpen = YES; self.panelTab = 2; self.diffColoredMode = YES;
+    self.terminalOutput = out.length > 0 ? out : [NSString stringWithFormat:@"No uncommitted changes in %@.\n", rel];
+    [self setNeedsDisplay:YES];
+}
+
 - (void)saveActiveFile {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -1081,10 +1183,18 @@ static const CGFloat kLineH     = 21.0;
         }
     }
 
-    // 6. Global Ctrl shortcuts
+    // 6. Global Ctrl & Option shortcuts
     if ((mods & NSEventModifierFlagControl) && [chars isEqualToString:@"g"]) {
         self.gotoLineVisible = YES; [self.gotoLineQuery setString:@""]; [self setNeedsDisplay:YES]; return;
     }
+    if (mods & NSEventModifierFlagOption) {
+        if ([chars isEqualToString:@"z"]) { self.wordWrap = !self.wordWrap; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"w"]) { self.renderWhitespace = !self.renderWhitespace; [self setNeedsDisplay:YES]; return; }
+        if ([chars isEqualToString:@"d"]) { [self openColoredDiffForActiveFile]; return; }
+        if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { [self formatActiveDocument]; return; }
+        if (keyCode == 111) { [self peekDefinitionUnderCursor]; return; }
+    }
+    if (keyCode == 120) { [self renameSymbolUnderCursor]; return; } // F2 Rename Symbol
 
     // 7. Global Cmd shortcuts
     if (mods & NSEventModifierFlagCommand) {
@@ -1142,7 +1252,7 @@ static const CGFloat kLineH     = 21.0;
 
     // 8. Normal editing with auto-indent & auto-closing brackets/quotes
     switch (keyCode) {
-        case 53:  [self.extraCursors removeAllObjects]; dit_f32(tab.sel); break;
+        case 53:  self.peekVisible = NO; self.diffColoredMode = NO; [self.extraCursors removeAllObjects]; dit_f32(tab.sel); break;
         case 123: dit_f87(tab.ed, 3, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 124: dit_f87(tab.ed, 4, 0); dit_f32(tab.sel); [self ensureCursorVisible]; break;
         case 125: [self moveCursorVertical:1]; break;
@@ -1454,8 +1564,21 @@ static const CGFloat kLineH     = 21.0;
             }
             if (inString && ch == '"') inString = NO;
             else if (!inComment && ch == '"') inString = YES;
-            [[NSString stringWithFormat:@"%c", (char)ch] drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: cc}];
+            NSString *disp = (self.renderWhitespace && ch == ' ') ? @"·" : [NSString stringWithFormat:@"%c", (char)ch];
+            NSColor *dc = (self.renderWhitespace && ch == ' ') ? [gutterFg colorWithAlphaComponent:0.55] : cc;
+            [disp drawAtPoint:NSMakePoint(cx, y + 2) withAttributes:@{NSFontAttributeName: codeFont, NSForegroundColorAttributeName: dc}];
             cx += charW;
+        }
+        // Inline Color Picker Swatch for #RRGGBB or 0xRRGGBB literals
+        NSMutableString *lineStr = [NSMutableString string];
+        for (int32_t p = ls; p < le; p++) [lineStr appendFormat:@"%c", (char)dit_f19(tab.buf, p)];
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"(?:0x|#)([0-9A-Fa-f]{6})\\b" options:0 error:nil];
+        NSTextCheckingResult *m = [rx firstMatchInString:lineStr options:0 range:NSMakeRange(0, lineStr.length)];
+        if (m) {
+            unsigned int val = 0;
+            [[NSScanner scannerWithString:[lineStr substringWithRange:[m rangeAtIndex:1]]] scanHexInt:&val];
+            CGFloat sx = px + kGutterW + 8 + (m.range.location * charW) - 11;
+            drawRoundedBox(NSMakeRect(MAX(px + kGutterW + 1, sx), y + 5, 9, 9), 2, colorFromRGB((int32_t)val), [NSColor colorWithWhite:1 alpha:0.35]);
         }
         if (isPrimary && self.cursorVisible && li == curLine) {
             [accentColor setFill];
@@ -1764,7 +1887,39 @@ static const CGFloat kLineH     = 21.0;
                 ? [NSString stringWithFormat:@"No problems detected in %@.\nAll brackets (), [], {} are balanced.", tab.title]
                 : [NSString stringWithFormat:@"%d problem(s) in %@:\n  • Unbalanced () : %d\n  • Unbalanced [] : %d\n  • Unbalanced {} : %d", te, tab.title, pe, be, ce];
         }
-        [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        if (self.panelTab == 2 && self.diffColoredMode) {
+            NSArray<NSString *> *dlines = [bodyText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+            CGFloat dy = py + 34;
+            for (NSString *dl in dlines) {
+                if (dy > py + kPanelH - 16) break;
+                NSColor *dc = fgColor;
+                if ([dl hasPrefix:@"+"] && ![dl hasPrefix:@"+++"]) {
+                    [colorFromRGB(0x1E3A24) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
+                    dc = colorFromRGB(0x89D185);
+                } else if ([dl hasPrefix:@"-"] && ![dl hasPrefix:@"---"]) {
+                    [colorFromRGB(0x422022) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
+                    dc = colorFromRGB(0xF48771);
+                } else if ([dl hasPrefix:@"@@"]) {
+                    dc = colorFromRGB(0x4FC1FF);
+                }
+                [dl drawAtPoint:NSMakePoint(edX + 14, dy) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: dc}];
+                dy += 15;
+            }
+        } else {
+            [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        }
+    }
+
+    // Peek Definition floating card (Opt+F12)
+    if (self.peekVisible) {
+        CGFloat pw = 520, ph = 112;
+        NSRect pr = NSMakeRect(edX + 36, kTabH + kCrumbH + 54, MIN(pw, totalEdW - 48), ph);
+        [NSGraphicsContext saveGraphicsState];
+        NSShadow *sh = [NSShadow new]; sh.shadowBlurRadius = 16; sh.shadowOffset = NSMakeSize(0, -5); sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.5]; [sh set];
+        drawRoundedBox(pr, 8, sidebarColor, accentColor);
+        [NSGraphicsContext restoreGraphicsState];
+        [self.peekTitle drawAtPoint:NSMakePoint(pr.origin.x + 14, pr.origin.y + 8) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: accentColor}];
+        [self.peekBody drawInRect:NSMakeRect(pr.origin.x + 14, pr.origin.y + 30, pr.size.width - 28, ph - 38) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
     }
 
     // Quick Open modal (Cmd+P) with rounded frame & shadow
@@ -1830,7 +1985,7 @@ static const CGFloat kLineH     = 21.0;
     NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium], NSForegroundColorAttributeName: [NSColor whiteColor]};
     NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d  |  %@%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.workspaceTrusted ? @"🛡 Trusted" : @"⚠ Restricted", self.splitEnabled ? @"  |  Split" : @""];
     [leftStatus drawAtPoint:NSMakePoint(8, H - kStatusH + 4) withAttributes:stAttrs];
-    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, mode == 0 ? @"Dark+" : @"Light+"];
+    NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   %@%@%@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, self.wordWrap ? @"Wrap  " : @"", self.renderWhitespace ? @"WS  " : @"", mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];
     [rightStatus drawAtPoint:NSMakePoint(W - rs.width - 10, H - kStatusH + 4) withAttributes:stAttrs];
     }
