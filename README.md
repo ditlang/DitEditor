@@ -46,6 +46,7 @@ Requires the [Dit](https://github.com/ditlang/Dit) compiler (`dit` on `PATH`, at
 ./diteditor list                   # List core modules and examples
 ./diteditor check                  # Type & effect check all 18 .dt files
 ./diteditor test                   # Run 114/114 deterministic assertions
+./diteditor app                    # Build & launch native macOS DitEditor.app (126 KB, pure-Dit engine)
 ./diteditor run                    # Run the full-feature ANSI editor demo
 ./diteditor desktop                # Render 960x560 VS Code desktop window (PPM/PNG; OPEN=1 to launch on macOS)
 ./diteditor interactive            # Run stdin-driven interactive editing session

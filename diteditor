@@ -59,6 +59,37 @@ EOF
   interactive)
     "$DIT_BIN" run examples/interactive.dt
     ;;
+  app)
+    APP="build/DitEditor.app"
+    MACOS="$APP/Contents/MacOS"
+    mkdir -p "$MACOS"
+    "$DIT_BIN" build --lib src/engine.dt build/dit_engine.o
+    clang -O2 -fobjc-arc -framework Cocoa desktop/main.m build/dit_engine.o -o "$MACOS/DitEditor"
+    cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>DitEditor</string>
+  <key>CFBundleIdentifier</key>
+  <string>org.ditlang.DitEditor</string>
+  <key>CFBundleName</key>
+  <string>DitEditor</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.3.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+    ls -lh "$MACOS/DitEditor"
+    if [ "${OPEN:-1}" = "1" ] && command -v open >/dev/null 2>&1; then
+      open "$APP"
+    fi
+    ;;
   desktop)
     OUT="${1:-build/diteditor-desktop.ppm}"
     PNG="${OUT%.ppm}.png"

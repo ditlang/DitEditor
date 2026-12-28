@@ -1,0 +1,15 @@
+;; DitEditor / src/engine.dt
+;; Pure-Dit editor engine library entry point for native C-ABI hosts (dit build --lib)
+;; Zero I/O effects — exports dit_f10..dit_f147 for macOS/Linux/Windows/Wasm UI shells.
+u src/buffer.dt
+u src/lines.dt
+u src/cursor.dt
+u src/undo.dt
+u src/syntax.dt
+u src/search.dt
+u src/theme.dt
+u src/command.dt
+u src/tabs.dt
+u src/layout.dt
+u src/diag.dt
+u src/palette.dt
