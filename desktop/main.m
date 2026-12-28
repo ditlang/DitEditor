@@ -347,6 +347,16 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 @property (nonatomic, assign) BOOL centeredLayout;
 @property (nonatomic, assign) BOOL findRegex;
 @property (nonatomic, assign) BOOL findRegexInvalid;
+
+// v0.9.0 VS Code Core Parity: IntelliSense, Hover Docs, Nav History, Folder Tree
+@property (nonatomic, assign) BOOL acVisible;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *acItems;
+@property (nonatomic, assign) NSInteger acSel;
+@property (nonatomic, strong) NSMutableString *acPrefix;
+@property (nonatomic, copy) NSString *hoverDocText;
+@property (nonatomic, assign) NSPoint hoverDocPos;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *navHistory;
+@property (nonatomic, strong) NSMutableSet<NSString *> *collapsedFolders;
 @end
 
 static const CGFloat kActivityW = 52.0;
@@ -377,6 +387,19 @@ static const CGFloat kLineH     = 21.0;
 
 - (void)mouseMoved:(NSEvent *)event {
     self.hoverPoint = [self convertPoint:event.locationInWindow fromView:nil];
+    DitTab *tab = [self activeTab];
+    self.hoverDocText = nil;
+    if (tab && !self.zenMode) {
+        CGFloat edX = kActivityW + (dit_f83(tab.ed) ? kSidebarW : 0);
+        CGFloat bottomH = kStatusH + (self.panelOpen ? kPanelH : 0);
+        if (self.hoverPoint.x >= edX + kGutterW && self.hoverPoint.x < self.bounds.size.width - kMinimapW &&
+            self.hoverPoint.y >= kTabH + kCrumbH && self.hoverPoint.y < self.bounds.size.height - bottomH) {
+            int32_t pos = [self bufferPosFromPoint:self.hoverPoint edX:edX];
+            NSString *tok = [self wordAtPos:pos inTab:tab startOut:nil endOut:nil];
+            NSString *doc = [self hoverDocForToken:tok inTab:tab];
+            if (doc) { self.hoverDocText = doc; self.hoverDocPos = self.hoverPoint; }
+        }
+    }
     [self setNeedsDisplay:YES];
 }
 
@@ -490,6 +513,13 @@ static const CGFloat kLineH     = 21.0;
         _centeredLayout = NO;
         _findRegex = NO;
         _findRegexInvalid = NO;
+        _acVisible = NO;
+        _acItems = [NSMutableArray array];
+        _acSel = 0;
+        _acPrefix = [NSMutableString string];
+        _hoverDocText = nil;
+        _navHistory = [NSMutableArray array];
+        _collapsedFolders = [NSMutableSet set];
 
         _tabMgr = dit_f100(24);
         _palette = dit_f140(6);
@@ -859,6 +889,192 @@ static const CGFloat kLineH     = 21.0;
     return items;
 }
 
+- (void)pushNavHistory {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    [self.navHistory addObject:@{@"path": tab.path ?: @"", @"line": @(dit_f24(tab.buf) + 1)}];
+    if (self.navHistory.count > 30) [self.navHistory removeObjectAtIndex:0];
+}
+
+- (void)goBackNavHistory {
+    if (self.navHistory.count == 0) return;
+    NSDictionary *entry = self.navHistory.lastObject;
+    [self.navHistory removeLastObject];
+    NSString *p = entry[@"path"];
+    if (p.length > 0) [self openFilePath:p];
+    [self jumpToLine:[entry[@"line"] integerValue]];
+}
+
+- (NSString *)wordAtPos:(int32_t)pos inTab:(DitTab *)tab startOut:(int32_t *)sOut endOut:(int32_t *)eOut {
+    int32_t len = dit_f14(tab.buf);
+    int32_t s = MAX(0, MIN(pos, len)), e = s;
+    while (s > 0 && (isalnum(dit_f19(tab.buf, s - 1)) || dit_f19(tab.buf, s - 1) == '_' || dit_f19(tab.buf, s - 1) == '@')) s--;
+    while (e < len && (isalnum(dit_f19(tab.buf, e)) || dit_f19(tab.buf, e) == '_' || dit_f19(tab.buf, e) == '@')) e++;
+    if (sOut) *sOut = s;
+    if (eOut) *eOut = e;
+    if (e <= s) return @"";
+    NSMutableString *out = [NSMutableString string];
+    for (int32_t i = s; i < e; i++) [out appendFormat:@"%c", (char)dit_f19(tab.buf, i)];
+    return out;
+}
+
+- (NSString *)hoverDocForToken:(NSString *)tok inTab:(DitTab *)tab {
+    if (tok.length == 0 || !tab) return nil;
+    NSDictionary<NSString *, NSString *> *docs = @{
+        @"S": @"Seq: S <e1> <e2>  — evaluates e1 then e2",
+        @"L": @"Let: L <slot> <val> — assigns local slot 0..7",
+        @"W": @"While: W <cond> <body> — loop while cond != 0",
+        @"H": @"Heap: H <count> — allocate <count> i32 arena slots",
+        @"P": @"Print: P\"str\" — print string literal (@i)",
+        @"p": @"Println: p <expr> — print signed i32 + newline (@i)",
+        @"q": @"Read byte: q — read 1 byte from stdin (-1 on EOF) (@i)",
+        @"w": @"Write byte: w <expr> — write 1 byte to stdout (@i)",
+        @"u": @"Import: u <path.dt> — recursive deduplicated import",
+        @"@i": @"Effect @i — stdio / stdin / stdout",
+        @"@f": @"Effect @f — filesystem read/write",
+        @"@t": @"Effect @t — system clock",
+        @"@n": @"Effect @n — TCP / HTTP networking"
+    };
+    if (docs[tok]) return docs[tok];
+    if ([tok hasPrefix:@"c"] && tok.length > 1) {
+        NSString *fn = [@"f" stringByAppendingString:[tok substringFromIndex:1]];
+        NSString *all = [self bufferText:tab.buf];
+        for (NSString *ln in [all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+            if ([ln hasPrefix:[fn stringByAppendingString:@" "]]) {
+                return [NSString stringWithFormat:@"%@\n(F12: Go to Definition | Opt+F12: Peek | Shift+F12: Refs)", ln.length > 72 ? [ln substringToIndex:72] : ln];
+            }
+        }
+    }
+    return nil;
+}
+
+- (void)triggerAutocomplete {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    int32_t s = 0, e = 0;
+    NSString *prefix = [self wordAtPos:dit_f12(tab.buf) inTab:tab startOut:&s endOut:&e];
+    [self.acPrefix setString:prefix];
+    [self.acItems removeAllObjects];
+    self.acSel = 0;
+
+    NSArray<NSDictionary *> *builtins = @[
+        @{@"label": @"fn", @"insert": @"f10 i>i + 0 #1", @"detail": @"snippet: pure function"},
+        @{@"label": @"main", @"insert": @"f0 >v@i P\"Hello, Dit!\\n\"", @"detail": @"snippet: entrypoint"},
+        @{@"label": @"wh", @"insert": @"S L0 #0 S W < 0 #10 L0 + 0 #1", @"detail": @"snippet: while loop"},
+        @{@"label": @"if", @"insert": @"~ = 0 #0 #1 #0", @"detail": @"snippet: conditional"},
+        @{@"label": @"S", @"insert": @"S ", @"detail": @"opcode: sequence"},
+        @{@"label": @"L", @"insert": @"L0 ", @"detail": @"opcode: let local slot"},
+        @{@"label": @"W", @"insert": @"W < 0 #10 ", @"detail": @"opcode: while loop"},
+        @{@"label": @"H", @"insert": @"H#16", @"detail": @"opcode: heap alloc"}
+    ];
+    for (NSDictionary *b in builtins) {
+        if (prefix.length == 0 || [[b[@"label"] lowercaseString] hasPrefix:[prefix lowercaseString]]) {
+            [self.acItems addObject:b];
+        }
+    }
+    for (NSDictionary *sym in [self extractOutlineForTab:tab]) {
+        NSString *callName = [@"c" stringByAppendingString:[sym[@"name"] substringFromIndex:1]];
+        if (prefix.length == 0 || [callName hasPrefix:prefix]) {
+            [self.acItems addObject:@{@"label": callName, @"insert": [callName stringByAppendingString:@" "], @"detail": [NSString stringWithFormat:@"fn line %@", sym[@"line"]]}];
+        }
+    }
+    self.acVisible = self.acItems.count > 0;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)acceptAutocomplete {
+    DitTab *tab = [self activeTab];
+    if (!tab || !self.acVisible || self.acSel >= (NSInteger)self.acItems.count) return;
+    NSDictionary *item = self.acItems[self.acSel];
+    for (NSUInteger i = 0; i < self.acPrefix.length; i++) dit_f87(tab.ed, 2, 0);
+    NSData *utf8 = [item[@"insert"] dataUsingEncoding:NSUTF8StringEncoding];
+    const uint8_t *bytes = utf8.bytes;
+    for (NSUInteger i = 0; i < utf8.length; i++) dit_f87(tab.ed, 1, (int32_t)bytes[i]);
+    self.acVisible = NO;
+    [self updateWindowTitle];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)goToDefinitionUnderCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *tok = [self wordAtPos:dit_f12(tab.buf) inTab:tab startOut:nil endOut:nil];
+    if (tok.length == 0) return;
+    NSString *needle = ([tok hasPrefix:@"c"] && tok.length > 1) ? [@"f" stringByAppendingString:[tok substringFromIndex:1]] : tok;
+    NSString *all = [self bufferText:tab.buf];
+    NSArray<NSString *> *lines = [all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+    for (NSUInteger i = 0; i < lines.count; i++) {
+        if ([lines[i] hasPrefix:[needle stringByAppendingString:@" "]]) {
+            [self pushNavHistory];
+            [self jumpToLine:(NSInteger)(i + 1)];
+            return;
+        }
+    }
+}
+
+- (void)findAllReferencesUnderCursor {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *tok = [self wordAtPos:dit_f12(tab.buf) inTab:tab startOut:nil endOut:nil];
+    if (tok.length == 0) return;
+    self.sidebarMode = 1;
+    [self.wsQuery setString:tok];
+    [self recomputeWorkspaceSearch];
+    if (!dit_f83(tab.ed)) dit_f87(tab.ed, 9, 0);
+    [self setNeedsDisplay:YES];
+}
+
+- (void)toggleLineComment {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *prefix = ([tab.title hasSuffix:@".m"] || [tab.title hasSuffix:@".c"]) ? @"// " : ([tab.title hasSuffix:@".dt"] ? @";; " : @"# ");
+    int32_t cl = dit_f24(tab.buf);
+    int32_t ls = dit_f21(tab.buf, cl), le = dit_f22(tab.buf, cl);
+    NSMutableString *lineStr = [NSMutableString string];
+    for (int32_t i = ls; i < le; i++) [lineStr appendFormat:@"%c", (char)dit_f19(tab.buf, i)];
+    NSString *all = [self bufferText:tab.buf];
+    NSString *newLine = [lineStr hasPrefix:prefix] ? [lineStr substringFromIndex:prefix.length] : [prefix stringByAppendingString:lineStr];
+    if (ls >= 0 && le <= (int32_t)all.length) {
+        NSString *updated = [all stringByReplacingCharactersInRange:NSMakeRange(ls, le - ls) withString:newLine];
+        [self replaceBufferText:tab withText:updated];
+        dit_f26(tab.buf, dit_f21(tab.buf, cl));
+        [self updateWindowTitle];
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)moveCurrentLine:(int)delta {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *all = [self bufferText:tab.buf];
+    NSMutableArray<NSString *> *lines = [[all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] mutableCopy];
+    NSInteger cl = dit_f24(tab.buf);
+    NSInteger target = cl + delta;
+    if (target < 0 || target >= (NSInteger)lines.count) return;
+    [lines exchangeObjectAtIndex:(NSUInteger)cl withObjectAtIndex:(NSUInteger)target];
+    [self replaceBufferText:tab withText:[lines componentsJoinedByString:@"\n"]];
+    [self jumpToLine:target + 1];
+    [self updateWindowTitle];
+}
+
+- (void)duplicateCurrentLine {
+    DitTab *tab = [self activeTab];
+    if (!tab) return;
+    NSString *all = [self bufferText:tab.buf];
+    NSMutableArray<NSString *> *lines = [[all componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] mutableCopy];
+    NSInteger cl = dit_f24(tab.buf);
+    if (cl < 0 || cl >= (NSInteger)lines.count) return;
+    [lines insertObject:lines[(NSUInteger)cl] atIndex:(NSUInteger)(cl + 1)];
+    [self replaceBufferText:tab withText:[lines componentsJoinedByString:@"\n"]];
+    [self jumpToLine:cl + 2];
+    [self updateWindowTitle];
+}
+
+- (void)adjustZoom:(CGFloat)delta reset:(BOOL)reset {
+    self.editorFontSize = reset ? 13.0 : MAX(9.0, MIN(24.0, self.editorFontSize + delta));
+    [self setNeedsDisplay:YES];
+}
+
 - (void)formatActiveDocument {
     DitTab *tab = [self activeTab];
     if (!tab) return;
@@ -1211,7 +1427,16 @@ static const CGFloat kLineH     = 21.0;
     NSString *chars = [event.charactersIgnoringModifiers lowercaseString];
     unsigned short keyCode = event.keyCode;
 
-    // 1. Command Palette modal (pure-Dit dit_f140..f147)
+    // 1. Autocomplete popup (Ctrl+Space)
+    if (self.acVisible) {
+        if (keyCode == 53) { self.acVisible = NO; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 125 && self.acItems.count > 0) { self.acSel = (self.acSel + 1) % (NSInteger)self.acItems.count; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 126 && self.acItems.count > 0) { self.acSel = (self.acSel - 1 + (NSInteger)self.acItems.count) % (NSInteger)self.acItems.count; [self setNeedsDisplay:YES]; return; }
+        if (keyCode == 36 || keyCode == 48) { [self acceptAutocomplete]; return; }
+        self.acVisible = NO;
+    }
+
+    // 1b. Command Palette modal (pure-Dit dit_f140..f147)
     if (dit_f141(self.palette)) {
         if (keyCode == 53) { dit_f142(self.palette); [self setNeedsDisplay:YES]; return; }
         if (keyCode == 125) { dit_f144(self.palette); [self setNeedsDisplay:YES]; return; }
@@ -1314,7 +1539,14 @@ static const CGFloat kLineH     = 21.0;
         self.lastKeyTime = CFAbsoluteTimeGetCurrent();
     }
 
-    // 6. Global Ctrl & Option shortcuts
+    // 6. Global Ctrl, Function & Option shortcuts
+    if ((mods & NSEventModifierFlagControl) && keyCode == 49) { [self triggerAutocomplete]; return; } // Ctrl+Space
+    if ((mods & NSEventModifierFlagControl) && [chars isEqualToString:@"-"]) { [self goBackNavHistory]; return; } // Ctrl+- Back
+    if (keyCode == 111 && !(mods & NSEventModifierFlagOption)) {
+        if (mods & NSEventModifierFlagShift) [self findAllReferencesUnderCursor];
+        else [self goToDefinitionUnderCursor];
+        return;
+    }
     if ((mods & NSEventModifierFlagControl) && keyCode == 48) {
         int32_t nextIdx = dit_f107(self.tabMgr);
         [self switchToTabIndex:nextIdx];
@@ -1332,6 +1564,8 @@ static const CGFloat kLineH     = 21.0;
         if ([chars isEqualToString:@"c"]) { self.centeredLayout = !self.centeredLayout; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"r"]) { self.findRegex = !self.findRegex; [self recomputeFindMatches]; [self setNeedsDisplay:YES]; return; }
         if ([chars isEqualToString:@"f"] && (mods & NSEventModifierFlagShift)) { [self formatActiveDocument]; return; }
+        if (keyCode == 126) { (mods & NSEventModifierFlagShift) ? [self duplicateCurrentLine] : [self moveCurrentLine:-1]; return; }
+        if (keyCode == 125) { (mods & NSEventModifierFlagShift) ? [self duplicateCurrentLine] : [self moveCurrentLine:1]; return; }
         if (keyCode == 111) { [self peekDefinitionUnderCursor]; return; }
     }
     if (keyCode == 120) { [self renameSymbolUnderCursor]; return; } // F2 Rename Symbol
@@ -1355,6 +1589,10 @@ static const CGFloat kLineH     = 21.0;
             dit_f111(self.layoutGeo, self.splitEnabled ? 1 : 0);
             [self setNeedsDisplay:YES]; return;
         }
+        if ([chars isEqualToString:@"/"]) { [self toggleLineComment]; return; }
+        if ([chars isEqualToString:@"="] || [chars isEqualToString:@"+"]) { [self adjustZoom:1.5 reset:NO]; return; }
+        if ([chars isEqualToString:@"-"]) { [self adjustZoom:-1.5 reset:NO]; return; }
+        if ([chars isEqualToString:@"0"]) { [self adjustZoom:0 reset:YES]; return; }
         if ([chars isEqualToString:@"s"]) { [self saveActiveFile]; return; }
         if ([chars isEqualToString:@"o"]) {
             NSOpenPanel *panel = [NSOpenPanel openPanel];
@@ -2204,6 +2442,34 @@ static const CGFloat kLineH     = 21.0;
         } else {
             [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, kPanelH - 42) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         }
+    }
+
+    // Autocomplete popup (Ctrl+Space)
+    if (self.acVisible && self.acItems.count > 0) {
+        CGFloat cw = [self charWidth];
+        CGFloat ax = MIN(W - 320, edX + kGutterW + 8 + dit_f25(tab.buf) * cw);
+        CGFloat ay = MIN(H - bottomH - 180, edTop + (dit_f24(tab.buf) - self.scrollLine + 1) * kLineH);
+        CGFloat aw = 300, ah = MIN(8, (NSInteger)self.acItems.count) * 24 + 8;
+        [NSGraphicsContext saveGraphicsState];
+        NSShadow *sh = [NSShadow new]; sh.shadowBlurRadius = 12; sh.shadowOffset = NSMakeSize(0, -4); sh.shadowColor = [NSColor colorWithWhite:0 alpha:0.5]; [sh set];
+        drawRoundedBox(NSMakeRect(ax, ay, aw, ah), 6, sidebarColor, colorFromRGB(0x3F3F44));
+        [NSGraphicsContext restoreGraphicsState];
+        for (NSInteger i = 0; i < MIN(8, (NSInteger)self.acItems.count); i++) {
+            NSDictionary *it = self.acItems[i];
+            CGFloat iy = ay + 4 + i * 24;
+            if (i == self.acSel) drawRoundedBox(NSMakeRect(ax + 4, iy, aw - 8, 22), 4, statusColor, nil);
+            [it[@"label"] drawAtPoint:NSMakePoint(ax + 12, iy + 3) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: (i == self.acSel) ? [NSColor whiteColor] : colorFromRGB(0x4FC1FF)}];
+            [it[@"detail"] drawAtPoint:NSMakePoint(ax + 110, iy + 4) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.5], NSForegroundColorAttributeName: (i == self.acSel) ? [NSColor whiteColor] : gutterFg}];
+        }
+    }
+
+    // Hover documentation tooltip
+    if (self.hoverDocText.length > 0 && !self.acVisible && !self.peekVisible && !dit_f141(self.palette)) {
+        CGFloat tw = 380, th = [self.hoverDocText containsString:@"\n"] ? 44 : 28;
+        CGFloat tx = MIN(W - tw - 12, MAX(edX + 8, self.hoverDocPos.x + 12));
+        CGFloat ty = MAX(topChromeH + 4, self.hoverDocPos.y - th - 10);
+        drawRoundedBox(NSMakeRect(tx, ty, tw, th), 6, sidebarColor, colorFromRGB(0x3F3F44));
+        [self.hoverDocText drawInRect:NSMakeRect(tx + 10, ty + 6, tw - 20, th - 10) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
     }
 
     // Peek Definition floating card (Opt+F12)
