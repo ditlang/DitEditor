@@ -1,0 +1,19 @@
+;; DitEditor / src/lsp.dt
+;; Pure-Dit LSP session state (zero effects)
+;; Layout at p ptr:
+;;   [0] = state (0=uninit, 1=initializing, 2=ready, 3=shutdown)
+;;   [1] = req_seq
+;;   [2] = diag_count
+;; Function IDs: f227..f230
+
+;; f227: lsp_new() -> allocates LSP state
+f227 >i S L0 H#3 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 0
+
+;; f228: lsp_set_state(p, st) -> stores & returns st
+f228 ii>i S [ 0 1 1
+
+;; f229: lsp_next_req(p) -> increments req_seq & returns new seq
+f229 i>i S L1 + ] + 0 #1 #1 S [ + 0 #1 1 1
+
+;; f230: lsp_set_diags(p, count) -> stores & returns count
+f230 ii>i S [ + 0 #2 1 1

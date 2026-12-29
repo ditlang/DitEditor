@@ -1,0 +1,15 @@
+;; DitEditor / src/search_ext.dt
+;; Pure-Dit fuzzy search matching, path separator, skip filter, and scoring helpers
+;; Function IDs: f223..f226
+
+;; f223: fuzzy_char_match(c1, c2) -> 1 if equal (exact or ASCII case-insensitive A-Z/a-z), else 0
+f223 ii>i S L2 ~ < 0 #65 0 ~ > 0 #90 0 + 0 #32 S L3 ~ < 1 #65 1 ~ > 1 #90 1 + 1 #32 ~ = 2 3 #1 #0
+
+;; f224: path_is_sep(ch) -> 1 if '/' (47) or '\' (92), else 0
+f224 i>i ~ = 0 #47 #1 ~ = 0 #92 #1 #0
+
+;; f225: search_should_skip(is_dot, is_ignored) -> 1 if either is nonzero
+f225 ii>i ~ = 0 #0 ~ = 1 #0 #0 #1 #1
+
+;; f226: fuzzy_step_score(prev_score, matched, is_start) -> prev_score if matched==0 else prev_score + (is_start?3:1)
+f226 iii>i ~ = 1 #0 0 + 0 ~ = 2 #0 #1 #3

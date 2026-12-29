@@ -1,0 +1,19 @@
+;; DitEditor / src/remote.dt
+;; Deterministic remote workspace mode state (local, SSH, DevContainer, Tunnel)
+;; Layout at rm ptr:
+;;   [0] = mode (0=local, 1=ssh, 2=devcontainer, 3=tunnel)
+;;   [1] = connected (0/1)
+;;   [2] = trusted (0/1)
+;; Function IDs: f183..f186
+
+;; f183: remote_new() -> local, connected=1, trusted=1
+f183 >i S L0 H#3 S [ 0 #0 S [ + 0 #1 #1 S [ + 0 #2 #1 0
+
+;; f184: remote_set_mode(rm, mode, connected) -> updates remote mode and connection flag
+f184 iii>i S [ 0 1 S [ + 0 #1 2 1
+
+;; f185: remote_set_trust(rm, trusted) -> updates workspace trust flag
+f185 ii>i S [ + 0 #2 1 1
+
+;; f186: remote_can_exec(rm) -> 1 if connected and workspace is trusted
+f186 i>i ~ = ] + 0 #1 #1 ~ = ] + 0 #2 #1 #1 #0 #0

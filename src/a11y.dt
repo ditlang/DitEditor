@@ -1,0 +1,20 @@
+;; DitEditor / src/a11y.dt
+;; Pure-Dit accessibility & locale state (zero effects)
+;; Layout at p ptr:
+;;   [0] = screen_reader (0/1)
+;;   [1] = high_contrast (0/1)
+;;   [2] = locale (0=en, 1=id, 2=ja)
+;;   [3] = focus_idx
+;; Function IDs: f243..f246
+
+;; f243: a11y_new() -> allocates accessibility state
+f243 >i S L0 H#4 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 0
+
+;; f244: a11y_set_flags(p, sr, hc) -> stores both, returns sr
+f244 iii>i S [ 0 1 S [ + 0 #1 2 1
+
+;; f245: a11y_set_locale(p, loc) -> clamps 0..2, stores & returns locale
+f245 ii>i S L2 ~ < 1 #0 #0 ~ > 1 #2 #2 1 S [ + 0 #2 2 2
+
+;; f246: a11y_next_focus(p, max_items) -> cycles focus_idx (cur+1) % max(1, max_items), returns new focus_idx
+f246 ii>i S L2 ~ > 1 #0 1 #1 S L3 + ] + 0 #3 #1 S L4 - 3 * / 3 2 2 S [ + 0 #3 4 4

@@ -1,0 +1,20 @@
+;; DitEditor / src/session.dt
+;; Pure-Dit editor session & hot-exit state
+;; Layout at s ptr:
+;;   [0] = tab_count
+;;   [1] = active_tab
+;;   [2] = dirty_count
+;;   [3] = hot_exit
+;; Function IDs: f215..f218
+
+;; f215: sess_new() -> allocates 4 slots, all 0
+f215 >i S L0 H#4 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 0
+
+;; f216: sess_update_tabs(s, tabs, active) -> stores tabs/active, returns active
+f216 iii>i S [ 0 1 S [ + 0 #1 2 2
+
+;; f217: sess_set_dirty(s, dirty) -> stores dirty, sets hot_exit=1 if dirty>0 else 0, returns hot_exit
+f217 ii>i S [ + 0 #2 1 S [ + 0 #3 ~ > 1 #0 #1 #0 ] + 0 #3
+
+;; f218: sess_needs_hot_exit(s) -> returns [3]
+f218 i>i ] + 0 #3

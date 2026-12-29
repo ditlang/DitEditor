@@ -1,0 +1,20 @@
+;; DitEditor / src/watcher.dt
+;; Pure-Dit file watcher state (mtime/size change & reload tracking)
+;; Layout at w ptr:
+;;   [0] = saved_mtime
+;;   [1] = saved_size
+;;   [2] = dirty_flag
+;;   [3] = reload_count
+;; Function IDs: f219..f222
+
+;; f219: watch_new(mtime, size) -> allocates 4 slots
+f219 ii>i S L2 H#4 S [ 2 0 S [ + 2 #1 1 S [ + 2 #2 #0 S [ + 2 #3 #0 2
+
+;; f220: watch_check(w, new_mtime, new_size) -> 1 if mtime or size changed (sets dirty_flag=1), else 0
+f220 iii>i ~ = ] 0 1 ~ = ] + 0 #1 2 #0 S [ + 0 #2 #1 #1 S [ + 0 #2 #1 #1
+
+;; f221: watch_ack(w, new_mtime, new_size) -> updates saved mtime/size, clears dirty_flag, increments reload_count
+f221 iii>i S [ 0 1 S [ + 0 #1 2 S [ + 0 #2 #0 S [ + 0 #3 + ] + 0 #3 #1 ] + 0 #3
+
+;; f222: watch_reload_count(w) -> returns [3]
+f222 i>i ] + 0 #3

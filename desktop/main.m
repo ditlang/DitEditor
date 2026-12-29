@@ -8,70 +8,8 @@
 #include <stdint.h>
 #include <dlfcn.h>
 
-// Pure-Dit C-ABI exports from src/engine.dt
-extern int32_t dit_f10(int32_t cap);
-extern int32_t dit_f12(int32_t buf);
-extern int32_t dit_f14(int32_t buf);
-extern int32_t dit_f15(int32_t buf, int32_t ch);
-extern int32_t dit_f19(int32_t buf, int32_t pos);
-extern int32_t dit_f20(int32_t buf);
-extern int32_t dit_f21(int32_t buf, int32_t line);
-extern int32_t dit_f22(int32_t buf, int32_t line);
-extern int32_t dit_f24(int32_t buf);
-extern int32_t dit_f25(int32_t buf);
-extern int32_t dit_f26(int32_t buf, int32_t pos);
-extern int32_t dit_f30(void);
-extern int32_t dit_f31(int32_t sel, int32_t anchor, int32_t head);
-extern int32_t dit_f32(int32_t sel);
-extern int32_t dit_f33(int32_t sel);
-extern int32_t dit_f34(int32_t sel);
-extern int32_t dit_f35(int32_t sel);
-extern int32_t dit_f37(int32_t h, int32_t w);
-extern int32_t dit_f38(int32_t vp, int32_t line);
-extern int32_t dit_f40(int32_t cap);
-extern int32_t dit_f58(int32_t ch);
-extern int32_t dit_f59(int32_t kind);
-extern int32_t dit_f70(int32_t mode);
-extern int32_t dit_f71(int32_t mode);
-extern int32_t dit_f72(int32_t mode);
-extern int32_t dit_f73(int32_t mode);
-extern int32_t dit_f74(int32_t mode);
-extern int32_t dit_f75(int32_t mode);
-extern int32_t dit_f76(int32_t mode);
-extern int32_t dit_f80(int32_t buf, int32_t hist, int32_t sel, int32_t vp);
-extern int32_t dit_f81(int32_t ed);
-extern int32_t dit_f82(int32_t ed);
-extern int32_t dit_f83(int32_t ed);
-extern int32_t dit_f86(int32_t ed);
-extern int32_t dit_f87(int32_t ed, int32_t cmd, int32_t arg);
-extern int32_t dit_f100(int32_t cap);
-extern int32_t dit_f101(int32_t tm);
-extern int32_t dit_f102(int32_t tm);
-extern int32_t dit_f103(int32_t tm, int32_t ed);
-extern int32_t dit_f106(int32_t tm, int32_t idx);
-extern int32_t dit_f107(int32_t tm);
-extern int32_t dit_f108(int32_t tm, int32_t idx);
-extern int32_t dit_f110(int32_t w, int32_t h, int32_t sw);
-extern int32_t dit_f111(int32_t geo, int32_t mode);
-extern int32_t dit_f115(int32_t geo, int32_t sidebarOpen);
-extern int32_t dit_f121(int32_t buf);
-extern int32_t dit_f122(int32_t buf);
-extern int32_t dit_f123(int32_t buf);
-extern int32_t dit_f124(int32_t buf);
-extern int32_t dit_f140(int32_t count);
-extern int32_t dit_f141(int32_t pal);
-extern int32_t dit_f142(int32_t pal);
-extern int32_t dit_f143(int32_t pal);
-extern int32_t dit_f144(int32_t pal);
-extern int32_t dit_f145(int32_t pal);
-extern int32_t dit_f147(int32_t pal, int32_t ed);
-extern int32_t dit_f190(int32_t maxLines);
-extern int32_t dit_f191(int32_t fold, int32_t line);
-extern int32_t dit_f192(int32_t fold, int32_t line);
-extern int32_t dit_f193(int32_t ch0, int32_t ch1);
-extern int32_t dit_f194(int32_t ch);
-extern int32_t dit_f195(int32_t ch);
-extern int32_t dit_f196(int32_t depth);
+// Pure-Dit C-ABI exports from src/engine.dt (shared cross-platform header)
+#include "../src/dit_engine.h"
 
 static NSColor *colorFromRGB(int32_t rgb) {
     return [NSColor colorWithCalibratedRed:((rgb >> 16) & 0xFF) / 255.0
@@ -306,8 +244,37 @@ static NSString *runShell(NSString *cmd, NSString *cwd) {
 
 // Integrated bottom panel state
 @property (nonatomic, assign) BOOL panelOpen;
-@property (nonatomic, assign) NSInteger panelTab; // 0=TERMINAL, 1=PROBLEMS, 2=OUTPUT
+@property (nonatomic, assign) NSInteger panelTab; // 0=TERMINAL, 1=PROBLEMS, 2=OUTPUT, 3=DEBUG, 4=TASKS/KANBAN, 5=MERGE, 6=AI
 @property (nonatomic, copy) NSString *terminalOutput;
+
+// Pure-Dit Debugger panel state (src/debug.dt: f155..f162)
+@property (nonatomic, assign) int32_t dbgState;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *debugBreakpoints;
+
+// Pure-Dit Tasks & Kanban board state (src/tasks.dt: f163..f167, src/kanban.dt: f187..f189)
+@property (nonatomic, assign) int32_t tasksState;
+@property (nonatomic, assign) int32_t kanbanState;
+@property (nonatomic, strong) NSMutableArray<NSMutableDictionary *> *kanbanCards;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *kanbanHitBoxes;
+
+// Pure-Dit 3-Way Merge panel state (src/merge.dt: f168..f172)
+@property (nonatomic, assign) NSInteger mergeResolved;
+
+// Pure-Dit AI ghost-text & chat/agent panel state (src/ai.dt: f178..f182)
+@property (nonatomic, assign) int32_t aiState;
+@property (nonatomic, assign) NSInteger aiMode; // 0=Ask, 1=Edit, 2=Agent
+@property (nonatomic, assign) NSInteger aiTurns;
+@property (nonatomic, assign) BOOL aiGhostActive;
+@property (nonatomic, copy) NSString *aiGhostText;
+@property (nonatomic, copy) NSString *aiLog;
+
+// Pure-Dit Remote workspace state (src/remote.dt: f183..f186)
+@property (nonatomic, assign) int32_t remoteState;
+@property (nonatomic, assign) NSInteger remoteMode; // 0=Local, 1=SSH, 2=DevContainer, 3=Tunnel
+
+// Loaded workspace configs (.diteditor/ or .vscode/)
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *tasksConfig;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *launchConfigs;
 
 // Find & Replace bar (Cmd+F / Cmd+H)
 @property (nonatomic, assign) BOOL findOpen;
@@ -543,6 +510,35 @@ static const CGFloat kLineH     = 21.0;
         _panelTab = 0;
         _terminalOutput = @"DitEditor v0.4.0 (pure Dit ARM64 C-ABI engine)\nShortcuts: Cmd+P Quick Open | Cmd+F/H Find+Replace | Cmd+Shift+F Search | Cmd+\\ Split | Ctrl+G Go to Line | Cmd+R Run Check\n";
 
+        _dbgState = dit_f155(64);
+        _debugBreakpoints = [NSMutableArray array];
+        _tasksState = dit_f163();
+        _kanbanState = dit_f187(32);
+        _kanbanHitBoxes = [NSMutableArray array];
+        _kanbanCards = [NSMutableArray array];
+        NSArray<NSDictionary *> *seedCards = @[
+            @{@"title": @"Wire launch.json", @"col": @0},
+            @{@"title": @"3-Way Merge diff", @"col": @1},
+            @{@"title": @"Pure-Dit AI engine", @"col": @2},
+            @{@"title": @"CI matrix 3 OS", @"col": @2}
+        ];
+        for (NSDictionary *sc in seedCards) {
+            int32_t col = [sc[@"col"] intValue];
+            int32_t cid = dit_f188(_kanbanState, col);
+            [_kanbanCards addObject:[@{@"id": @(cid), @"title": sc[@"title"], @"col": @(col)} mutableCopy]];
+        }
+        _mergeResolved = 0;
+        _aiState = dit_f178();
+        _aiMode = 0;
+        _aiTurns = 0;
+        _aiGhostActive = NO;
+        _aiGhostText = @"";
+        _aiLog = @"Ready. Pick Ask / Edit / Agent or click Suggest to preview inline ghost text.";
+        _remoteState = dit_f183();
+        _remoteMode = 0;
+        _tasksConfig = [NSMutableArray array];
+        _launchConfigs = [NSMutableArray array];
+
         _workspaceDir = [[NSFileManager defaultManager] currentDirectoryPath];
         if (![[NSFileManager defaultManager] fileExistsAtPath:[_workspaceDir stringByAppendingPathComponent:@"src"]]) {
             NSString *bp = [[[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByStandardizingPath];
@@ -550,6 +546,9 @@ static const CGFloat kLineH     = 21.0;
         }
         [self scanWorkspaceFiles];
         [self loadSettings];
+        [self loadKanban];
+        [self loadTasksConfig];
+        [self loadLaunchConfig];
         [self scanPlugins];
         [self refreshGitStatus];
 
@@ -623,6 +622,118 @@ static const CGFloat kLineH     = 21.0;
     if (json[@"autoPair"]) self.autoPair = [json[@"autoPair"] boolValue];
     if (json[@"autoIndent"]) self.autoIndent = [json[@"autoIndent"] boolValue];
     if (json[@"profile"]) self.profileName = json[@"profile"];
+}
+
+- (NSString *)kanbanFilePath {
+    return [self.workspaceDir stringByAppendingPathComponent:@".diteditor-kanban.json"];
+}
+
+- (void)loadKanban {
+    NSData *data = [NSData dataWithContentsOfFile:[self kanbanFilePath]];
+    if (!data) return;
+    NSArray *arr = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![arr isKindOfClass:[NSArray class]] || arr.count == 0) return;
+    self.kanbanState = dit_f187(64);
+    [self.kanbanCards removeAllObjects];
+    for (NSDictionary *item in arr) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *title = [item[@"title"] isKindOfClass:[NSString class]] ? item[@"title"] : @"Task";
+        int32_t col = [item[@"col"] intValue];
+        int32_t cid = dit_f188(self.kanbanState, col);
+        if (cid >= 0) [self.kanbanCards addObject:[@{@"id": @(cid), @"title": title, @"col": @(col)} mutableCopy]];
+    }
+}
+
+- (void)saveKanban {
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *cd in self.kanbanCards) {
+        [out addObject:@{@"title": cd[@"title"] ?: @"Task", @"col": cd[@"col"] ?: @0}];
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:out options:NSJSONWritingPrettyPrinted error:nil];
+    if (data) [data writeToFile:[self kanbanFilePath] atomically:YES];
+}
+
+- (void)promptAddKanbanCard {
+    NSAlert *al = [[NSAlert alloc] init];
+    al.messageText = @"New Kanban Card";
+    al.informativeText = @"Enter a task title (saved to .diteditor-kanban.json):";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    tf.stringValue = [NSString stringWithFormat:@"Task #%lu", (unsigned long)(self.kanbanCards.count + 1)];
+    al.accessoryView = tf;
+    [al addButtonWithTitle:@"Add"];
+    [al addButtonWithTitle:@"Cancel"];
+    if ([al runModal] == NSAlertFirstButtonReturn) {
+        NSString *title = [tf.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (title.length > 0) {
+            int32_t cid = dit_f188(self.kanbanState, 0);
+            if (cid >= 0) {
+                [self.kanbanCards addObject:[@{@"id": @(cid), @"title": title, @"col": @0} mutableCopy]];
+                [self saveKanban];
+            }
+        }
+    }
+}
+
+- (void)promptEditKanbanCard:(NSInteger)idx {
+    if (idx < 0 || idx >= (NSInteger)self.kanbanCards.count) return;
+    NSAlert *al = [[NSAlert alloc] init];
+    al.messageText = @"Edit Kanban Card";
+    al.informativeText = @"Rename or delete this card:";
+    NSTextField *tf = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    tf.stringValue = self.kanbanCards[idx][@"title"] ?: @"";
+    al.accessoryView = tf;
+    [al addButtonWithTitle:@"Save"];
+    [al addButtonWithTitle:@"Delete"];
+    [al addButtonWithTitle:@"Cancel"];
+    NSModalResponse r = [al runModal];
+    if (r == NSAlertFirstButtonReturn) {
+        NSString *nt = [tf.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (nt.length > 0) {
+            self.kanbanCards[idx][@"title"] = nt;
+            [self saveKanban];
+        }
+    } else if (r == NSAlertSecondButtonReturn) {
+        [self.kanbanCards removeObjectAtIndex:idx];
+        [self saveKanban];
+    }
+}
+
+- (NSData *)readWorkspaceConfigNamed:(NSString *)filename {
+    NSString *p1 = [[self.workspaceDir stringByAppendingPathComponent:@".diteditor"] stringByAppendingPathComponent:filename];
+    NSData *d = [NSData dataWithContentsOfFile:p1];
+    if (d) return d;
+    NSString *p2 = [[self.workspaceDir stringByAppendingPathComponent:@".vscode"] stringByAppendingPathComponent:filename];
+    return [NSData dataWithContentsOfFile:p2];
+}
+
+- (void)loadTasksConfig {
+    [self.tasksConfig removeAllObjects];
+    NSData *data = [self readWorkspaceConfigNamed:@"tasks.json"];
+    if (!data) return;
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![json isKindOfClass:[NSDictionary class]]) return;
+    NSArray *tasks = json[@"tasks"];
+    if (![tasks isKindOfClass:[NSArray class]]) return;
+    for (NSDictionary *t in tasks) {
+        if ([t isKindOfClass:[NSDictionary class]] && t[@"label"]) {
+            [self.tasksConfig addObject:t];
+        }
+    }
+}
+
+- (void)loadLaunchConfig {
+    [self.launchConfigs removeAllObjects];
+    NSData *data = [self readWorkspaceConfigNamed:@"launch.json"];
+    if (!data) return;
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![json isKindOfClass:[NSDictionary class]]) return;
+    NSArray *cfgs = json[@"configurations"];
+    if (![cfgs isKindOfClass:[NSArray class]]) return;
+    for (NSDictionary *c in cfgs) {
+        if ([c isKindOfClass:[NSDictionary class]] && c[@"name"]) {
+            [self.launchConfigs addObject:c];
+        }
+    }
 }
 
 - (void)scanPlugins {
@@ -874,12 +985,48 @@ static const CGFloat kLineH     = 21.0;
         @"main": @"f0 >v@i P\"Hello, Dit!\\n\""
     };
     NSString *exp = snips[tok];
-    if (!exp) return NO;
+    if (!exp) {
+        // Fallback: Emmet abbreviation expansion (src/emmet.dt: f150..f154)
+        int32_t es = pos;
+        while (es > 0 && dit_f150(dit_f19(tab.buf, es - 1))) es--;
+        if (es >= pos) return NO;
+        NSString *abbr = [all substringWithRange:NSMakeRange(es, pos - es)];
+        if ([abbr rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@".#*"]].location == NSNotFound) return NO;
+        NSString *tag = @"div", *cls = nil, *eid = nil;
+        int32_t rep = 1;
+        NSRange starR = [abbr rangeOfString:@"*"];
+        NSString *base = abbr;
+        if (starR.location != NSNotFound) {
+            base = [abbr substringToIndex:starR.location];
+            rep = dit_f154([[abbr substringFromIndex:starR.location + 1] intValue]);
+        }
+        NSRange hashR = [base rangeOfString:@"#"];
+        if (hashR.location != NSNotFound) {
+            eid = [base substringFromIndex:hashR.location + 1];
+            base = [base substringToIndex:hashR.location];
+        }
+        NSRange dotR = [base rangeOfString:@"."];
+        if (dotR.location != NSNotFound) {
+            cls = [base substringFromIndex:dotR.location + 1];
+            base = [base substringToIndex:dotR.location];
+        }
+        if (base.length > 0) tag = base;
+        NSMutableString *attrs = [NSMutableString string];
+        if (eid.length > 0) [attrs appendFormat:@" id=\"%@\"", eid];
+        if (cls.length > 0) [attrs appendFormat:@" class=\"%@\"", cls];
+        NSMutableString *out = [NSMutableString string];
+        for (int32_t r = 0; r < rep; r++) {
+            if (r > 0) [out appendString:@"\n"];
+            [out appendFormat:@"<%@%@></%@>", tag, attrs, tag];
+        }
+        tok = abbr;
+        exp = out;
+    }
     for (int32_t i = 0; i < (int32_t)tok.length; i++) dit_f87(tab.ed, 2, 0);
     NSData *utf8 = [exp dataUsingEncoding:NSUTF8StringEncoding];
     const uint8_t *bytes = utf8.bytes;
     for (NSUInteger i = 0; i < utf8.length; i++) dit_f87(tab.ed, 1, (int32_t)bytes[i]);
-    self.terminalOutput = [NSString stringWithFormat:@"Snippet '%@' expanded!\n", tok];
+    self.terminalOutput = [NSString stringWithFormat:@"Expanded '%@'!\n", tok];
     return YES;
 }
 
@@ -2020,14 +2167,22 @@ static const CGFloat kLineH     = 21.0;
         return;
     }
 
-    // Status bar click: Problems badge (⊗), Workspace Trust badge, or Ln/Col -> Go to Line
+    // Status bar click: Remote Mode badge, Problems badge (⊗), Workspace Trust badge, or Ln/Col -> Go to Line
     if (!self.zenMode && p.y >= H - kStatusH) {
-        if (p.x >= 70 && p.x <= 140) {
+        if (p.x >= 0 && p.x < 68) {
+            self.remoteMode = (self.remoteMode + 1) % 4;
+            dit_f184(self.remoteState, (int32_t)self.remoteMode, 1);
+            NSArray<NSString *> *rmNames = @[@"Local", @"SSH", @"DevContainer", @"Tunnel"];
+            self.terminalOutput = [NSString stringWithFormat:@"Remote mode switched to %@ (pure-Dit src/remote.dt, exec=%d).\n", rmNames[self.remoteMode], dit_f186(self.remoteState)];
+            [self setNeedsDisplay:YES]; return;
+        }
+        if (p.x >= 115 && p.x <= 185) {
             self.panelOpen = YES; self.panelTab = 1;
             [self setNeedsDisplay:YES]; return;
         }
-        if (p.x >= 260 && p.x <= 420) {
+        if (p.x >= 285 && p.x <= 460) {
             self.workspaceTrusted = !self.workspaceTrusted;
+            dit_f185(self.remoteState, self.workspaceTrusted ? 1 : 0);
             self.terminalOutput = self.workspaceTrusted ? @"Workspace marked TRUSTED (plugins & tasks enabled).\n" : @"Workspace in RESTRICTED MODE (plugins blocked).\n";
             [self setNeedsDisplay:YES]; return;
         }
@@ -2043,16 +2198,116 @@ static const CGFloat kLineH     = 21.0;
         return;
     }
 
-    // Bottom panel tab clicks
+    // Bottom panel tab clicks (0=TERMINAL, 1=PROBLEMS, 2=OUTPUT, 3=DEBUG, 4=TASKS/KANBAN, 5=MERGE, 6=AI)
     if (self.panelOpen && p.x >= edX && p.y >= H - bottomH && p.y < H - bottomH + 28) {
         CGFloat lx = p.x - edX;
-        if (lx < 96) self.panelTab = 0;
-        else if (lx < 190) self.panelTab = 1;
-        else if (lx < 280) self.panelTab = 2;
+        if (lx < 82) self.panelTab = 0;
+        else if (lx < 164) self.panelTab = 1;
+        else if (lx < 236) self.panelTab = 2;
+        else if (lx < 298) self.panelTab = 3;
+        else if (lx < 362) self.panelTab = 4;
+        else if (lx < 428) self.panelTab = 5;
+        else if (lx < 476) self.panelTab = 6;
         else if (lx > W - edX - 265 && lx < W - edX - 185) [self runDitTests];
         else if (lx >= W - edX - 185 && lx < W - edX - 95) [self runTerminalCommandPrompt];
         else if (lx >= W - edX - 95) [self runDitCheck];
         [self setNeedsDisplay:YES]; return;
+    }
+
+    // Bottom panel body clicks (Debug controls, Kanban card cycling, Merge resolve, AI controls)
+    if (self.panelOpen && !self.zenMode && p.x >= edX && p.y >= H - bottomH + 28 && p.y < H - kStatusH) {
+        CGFloat py = H - bottomH;
+        CGFloat lx = p.x - edX;
+        CGFloat ly = p.y - py;
+        if (self.panelTab == 3 && ly >= 34 && ly <= 58) {
+            int32_t curLine = dit_f24(tab.buf) + 1;
+            if (lx >= 14 && lx <= 86) {
+                int32_t idx = dit_f158(self.dbgState, curLine, 0, 1);
+                if (idx >= 0) [self.debugBreakpoints addObject:@{@"line": @(curLine), @"kind": @"BP", @"file": tab.title ?: @"buffer"}];
+            } else if (lx >= 94 && lx <= 162) {
+                dit_f162(self.dbgState, curLine);
+            } else if (lx >= 170 && lx <= 254) {
+                dit_f157(self.dbgState, 1);
+            } else if (lx >= 262 && lx <= 324) {
+                dit_f157(self.dbgState, 0);
+            }
+            [self setNeedsDisplay:YES]; return;
+        } else if (self.panelTab == 4) {
+            if (ly >= 32 && ly <= 54 && lx >= W - edX - 96 && lx <= W - edX - 14) {
+                [self promptAddKanbanCard];
+                [self setNeedsDisplay:YES]; return;
+            }
+            for (NSDictionary *hb in self.kanbanHitBoxes) {
+                NSRect r = [hb[@"rect"] rectValue];
+                if (NSPointInRect(p, r)) {
+                    NSInteger idx = [hb[@"idx"] integerValue];
+                    if (idx >= 0 && idx < (NSInteger)self.kanbanCards.count) {
+                        if (event.modifierFlags & NSEventModifierFlagOption) {
+                            [self promptEditKanbanCard:idx];
+                        } else {
+                            int32_t cid = [self.kanbanCards[idx][@"id"] intValue];
+                            int32_t ncol = dit_f189(self.kanbanState, cid);
+                            if (ncol >= 0) {
+                                self.kanbanCards[idx][@"col"] = @(ncol);
+                                [self saveKanban];
+                            }
+                        }
+                    }
+                    [self setNeedsDisplay:YES]; return;
+                }
+            }
+        } else if (self.panelTab == 5 && ly >= 34 && ly <= 58) {
+            NSString *txt = [self bufferText:tab.buf];
+            NSRange s = [txt rangeOfString:@"<<<<<<<"];
+            NSRange m = [txt rangeOfString:@"======="];
+            NSRange e = [txt rangeOfString:@">>>>>>>"];
+            if (s.location != NSNotFound && m.location != NSNotFound && e.location != NSNotFound && s.location < m.location && m.location < e.location) {
+                NSInteger choice = -1;
+                if (lx >= 14 && lx <= 130) choice = 0;
+                else if (lx >= 138 && lx <= 262) choice = 1;
+                else if (lx >= 270 && lx <= 368) choice = 2;
+                if (choice >= 0) {
+                    NSRange sEnd = [txt rangeOfString:@"\n" options:0 range:NSMakeRange(s.location, txt.length - s.location)];
+                    NSRange eEnd = [txt rangeOfString:@"\n" options:0 range:NSMakeRange(e.location, txt.length - e.location)];
+                    NSUInteger curStart = (sEnd.location != NSNotFound) ? sEnd.location + 1 : s.location;
+                    NSUInteger endPos = (eEnd.location != NSNotFound) ? eEnd.location + 1 : txt.length;
+                    NSString *curBlock = [txt substringWithRange:NSMakeRange(curStart, m.location - curStart)];
+                    NSRange mEnd = [txt rangeOfString:@"\n" options:0 range:NSMakeRange(m.location, txt.length - m.location)];
+                    NSUInteger incStart = (mEnd.location != NSNotFound) ? mEnd.location + 1 : m.location;
+                    NSString *incBlock = [txt substringWithRange:NSMakeRange(incStart, e.location - incStart)];
+                    NSMutableString *rep = [NSMutableString string];
+                    if (dit_f170((int32_t)choice)) [rep appendString:curBlock];
+                    if (dit_f171((int32_t)choice)) [rep appendString:incBlock];
+                    NSString *updated = [txt stringByReplacingCharactersInRange:NSMakeRange(s.location, endPos - s.location) withString:rep];
+                    [self replaceBufferText:tab withText:updated];
+                    self.mergeResolved += 1;
+                }
+            }
+            [self setNeedsDisplay:YES]; return;
+        } else if (self.panelTab == 6 && ly >= 34 && ly <= 58) {
+            if (lx >= 14 && lx <= 66) self.aiMode = 0;
+            else if (lx >= 74 && lx <= 126) self.aiMode = 1;
+            else if (lx >= 134 && lx <= 198) self.aiMode = 2;
+            else if (lx >= 218 && lx <= 296) {
+                self.aiGhostText = @"// TODO: handle edge case cleanly";
+                self.aiGhostActive = (dit_f179(self.aiState, dit_f12(tab.buf), (int32_t)self.aiGhostText.length) == 1);
+                self.aiTurns = dit_f182(self.aiState, (int32_t)self.aiMode);
+                self.aiLog = [NSString stringWithFormat:@"Turn #%ld (%@): inline ghost text suggested (%lu chars).", (long)self.aiTurns, self.aiMode == 0 ? @"Ask" : (self.aiMode == 1 ? @"Edit" : @"Agent"), (unsigned long)self.aiGhostText.length];
+            } else if (lx >= 304 && lx <= 376) {
+                int32_t alen = dit_f180(self.aiState);
+                if (alen > 0 && self.aiGhostText.length > 0) {
+                    NSString *cur = [self bufferText:tab.buf];
+                    [self replaceBufferText:tab withText:[cur stringByAppendingFormat:@"\n%@", self.aiGhostText]];
+                    self.aiLog = [NSString stringWithFormat:@"Accepted ghost text (%d chars).", alen];
+                }
+                self.aiGhostActive = NO;
+            } else if (lx >= 384 && lx <= 456) {
+                dit_f181(self.aiState);
+                self.aiGhostActive = NO;
+                self.aiLog = @"Dismissed inline ghost text.";
+            }
+            [self setNeedsDisplay:YES]; return;
+        }
     }
 
     // Minimap click
@@ -2591,7 +2846,7 @@ static const CGFloat kLineH     = 21.0;
         [@"Replace All" drawAtPoint:NSMakePoint(fr.origin.x + fw - 70, fr.origin.y + 34) withAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: [NSColor whiteColor]}];
     }
 
-    // Bottom panel (embedded live shell input in TERMINAL tab)
+    // Bottom panel (TERMINAL, PROBLEMS, OUTPUT, DEBUG, TASKS/KANBAN, MERGE, AI)
     if (self.panelOpen && !self.zenMode) {
         CGFloat py = H - bottomH;
         if (self.panelTab == 0) {
@@ -2602,13 +2857,15 @@ static const CGFloat kLineH     = 21.0;
         }
         [bgColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, kPanelH));
         [borderColor setFill]; NSRectFill(NSMakeRect(edX, py, W - edX, 1));
-        NSArray<NSString *> *ptabs = @[@"TERMINAL", @"PROBLEMS", @"OUTPUT"];
+        NSArray<NSString *> *ptabs = @[@"TERMINAL", @"PROBLEMS", @"OUTPUT", @"DEBUG", @"TASKS", @"MERGE", @"AI"];
+        NSArray<NSNumber *> *pwidths = @[@82, @82, @72, @62, @64, @66, @48];
         CGFloat ptx = edX + 14;
-        for (NSInteger i = 0; i < 3; i++) {
+        for (NSInteger i = 0; i < (NSInteger)ptabs.count; i++) {
             BOOL act = (self.panelTab == i);
+            CGFloat tw = [pwidths[i] doubleValue];
             [ptabs[i] drawAtPoint:NSMakePoint(ptx, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: act ? fgColor : gutterFg}];
-            if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(ptx, py + 24, 62, 1.5)); }
-            ptx += 92;
+            if (act) { [accentColor setFill]; NSRectFill(NSMakeRect(ptx, py + 24, MAX(22, tw - 20), 1.5)); }
+            ptx += tw;
         }
         // Clean pill buttons in panel header
         drawRoundedBox(NSMakeRect(W - 262, py + 4, 72, 20), 5, colorFromRGB(0x2D3A2F), colorFromRGB(0x4E6E52));
@@ -2618,34 +2875,145 @@ static const CGFloat kLineH     = 21.0;
         drawRoundedBox(NSMakeRect(W - 94, py + 4, 84, 20), 5, colorFromRGB(0x1E3D3A), colorFromRGB(0x4EC9B0));
         [@"Run Check" drawAtPoint:NSMakePoint(W - 81, py + 7) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4EC9B0)}];
 
-        NSString *bodyText = self.terminalOutput;
-        if (self.panelTab == 1) {
-            int32_t pe = dit_f121(tab.buf), be = dit_f122(tab.buf), ce = dit_f123(tab.buf), te = dit_f124(tab.buf);
-            bodyText = (te == 0)
-                ? [NSString stringWithFormat:@"No problems detected in %@.\nAll brackets (), [], {} are balanced.", tab.title]
-                : [NSString stringWithFormat:@"%d problem(s) in %@:\n  • Unbalanced () : %d\n  • Unbalanced [] : %d\n  • Unbalanced {} : %d", te, tab.title, pe, be, ce];
-        }
-        if (self.panelTab == 2 && self.diffColoredMode) {
-            NSArray<NSString *> *dlines = [bodyText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-            CGFloat dy = py + 34;
-            for (NSString *dl in dlines) {
-                if (dy > py + kPanelH - 16) break;
-                NSColor *dc = fgColor;
-                if ([dl hasPrefix:@"+"] && ![dl hasPrefix:@"+++"]) {
-                    [colorFromRGB(0x1E3A24) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
-                    dc = colorFromRGB(0x89D185);
-                } else if ([dl hasPrefix:@"-"] && ![dl hasPrefix:@"---"]) {
-                    [colorFromRGB(0x422022) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
-                    dc = colorFromRGB(0xF48771);
-                } else if ([dl hasPrefix:@"@@"]) {
-                    dc = colorFromRGB(0x4FC1FF);
+        if (self.panelTab == 3) {
+            // DEBUG panel (src/debug.dt: f155..f162)
+            drawRoundedBox(NSMakeRect(edX + 14, py + 34, 72, 22), 5, colorFromRGB(0x3C2324), colorFromRGB(0xF48771));
+            [@"+ BP" drawAtPoint:NSMakePoint(edX + 34, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xF48771)}];
+            drawRoundedBox(NSMakeRect(edX + 94, py + 34, 68, 22), 5, colorFromRGB(0x2A3544), colorFromRGB(0x4FC1FF));
+            [@"Step" drawAtPoint:NSMakePoint(edX + 114, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4FC1FF)}];
+            drawRoundedBox(NSMakeRect(edX + 170, py + 34, 84, 22), 5, colorFromRGB(0x243B2B), colorFromRGB(0x89D185));
+            [@"Continue" drawAtPoint:NSMakePoint(edX + 184, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x89D185)}];
+            drawRoundedBox(NSMakeRect(edX + 262, py + 34, 62, 22), 5, colorFromRGB(0x333336), colorFromRGB(0x6E6E73));
+            [@"Stop" drawAtPoint:NSMakePoint(edX + 279, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: fgColor}];
+
+            int32_t dst = dit_f156(self.dbgState);
+            NSString *stLabel = (dst == 1) ? @"RUNNING" : (dst == 2 ? @"PAUSED" : (dst == 3 ? @"STEPPING" : @"STOPPED"));
+            int32_t bpCount = dit_f161(self.dbgState);
+            NSMutableString *dbgText = [NSMutableString stringWithFormat:@"State: %@   |   Breakpoints: %d   |   Pure-Dit engine: src/debug.dt\n", stLabel, bpCount];
+            if (self.debugBreakpoints.count == 0) {
+                [dbgText appendString:@"  No breakpoints yet. Click '+ BP' to toggle a breakpoint at the current cursor line."];
+            } else {
+                for (NSDictionary *bp in self.debugBreakpoints) {
+                    [dbgText appendFormat:@"  ● %@:%@ (%@)\n", bp[@"file"], bp[@"line"], bp[@"kind"]];
                 }
-                [dl drawAtPoint:NSMakePoint(edX + 14, dy) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: dc}];
-                dy += 15;
             }
+            [dbgText drawInRect:NSMakeRect(edX + 14, py + 64, W - edX - 28, kPanelH - 72) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        } else if (self.panelTab == 4) {
+            // TASKS + Interactive 3-Column Kanban Board (src/tasks.dt + src/kanban.dt)
+            int32_t terr = dit_f166(self.tasksState), twarn = dit_f167(self.tasksState);
+            NSString *hdr = [NSString stringWithFormat:@"Kanban Board (click any card to move: TODO → IN PROGRESS → DONE)   |   Errors: %d  Warnings: %d", terr, twarn];
+            [hdr drawAtPoint:NSMakePoint(edX + 14, py + 36) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: gutterFg}];
+            drawRoundedBox(NSMakeRect(W - 96, py + 32, 82, 20), 5, colorFromRGB(0x1E354A), colorFromRGB(0x4FC1FF));
+            [@"+ Card" drawAtPoint:NSMakePoint(W - 76, py + 35) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4FC1FF)}];
+
+            [self.kanbanHitBoxes removeAllObjects];
+            NSArray<NSString *> *colNames = @[@"TODO", @"IN PROGRESS", @"DONE"];
+            NSArray<NSColor *> *colColors = @[colorFromRGB(0x4FC1FF), colorFromRGB(0xDCDCAA), colorFromRGB(0x89D185)];
+            CGFloat availW = MAX(240, W - edX - 28);
+            CGFloat gap = 10.0;
+            CGFloat colW = (availW - gap * 2.0) / 3.0;
+            CGFloat colY = py + 58;
+            CGFloat colH = kPanelH - 66;
+            for (NSInteger c = 0; c < 3; c++) {
+                CGFloat cx = edX + 14 + c * (colW + gap);
+                drawRoundedBox(NSMakeRect(cx, colY, colW, colH), 6, colorFromRGB(0x232326), borderColor);
+                NSRect barR = NSMakeRect(cx, colY, colW, 2);
+                [colColors[c] setFill]; NSRectFill(barR);
+                NSInteger cCount = 0;
+                for (NSDictionary *cd in self.kanbanCards) {
+                    if ([cd[@"col"] integerValue] == c) cCount++;
+                }
+                NSString *ctitle = [NSString stringWithFormat:@"%@ (%ld)", colNames[c], (long)cCount];
+                [ctitle drawAtPoint:NSMakePoint(cx + 8, colY + 6) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colColors[c]}];
+                CGFloat cardY = colY + 24;
+                for (NSInteger idx = 0; idx < (NSInteger)self.kanbanCards.count; idx++) {
+                    NSDictionary *cd = self.kanbanCards[idx];
+                    if ([cd[@"col"] integerValue] != c) continue;
+                    if (cardY + 20 > colY + colH - 4) break;
+                    NSRect cardRect = NSMakeRect(cx + 6, cardY, colW - 12, 20);
+                    drawRoundedBox(cardRect, 4, colorFromRGB(0x2E2E32), colColors[c]);
+                    [cd[@"title"] drawInRect:NSMakeRect(cx + 12, cardY + 3, colW - 24, 15) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+                    [self.kanbanHitBoxes addObject:@{@"rect": [NSValue valueWithRect:cardRect], @"idx": @(idx)}];
+                    cardY += 24;
+                }
+            }
+        } else if (self.panelTab == 5) {
+            // 3-Way MERGE panel (src/merge.dt: f168..f172)
+            drawRoundedBox(NSMakeRect(edX + 14, py + 34, 116, 22), 5, colorFromRGB(0x1E3A24), colorFromRGB(0x89D185));
+            [@"Accept Current" drawAtPoint:NSMakePoint(edX + 24, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x89D185)}];
+            drawRoundedBox(NSMakeRect(edX + 138, py + 34, 124, 22), 5, colorFromRGB(0x1E354A), colorFromRGB(0x4FC1FF));
+            [@"Accept Incoming" drawAtPoint:NSMakePoint(edX + 148, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x4FC1FF)}];
+            drawRoundedBox(NSMakeRect(edX + 270, py + 34, 98, 22), 5, colorFromRGB(0x3A3420), colorFromRGB(0xDCDCAA));
+            [@"Accept Both" drawAtPoint:NSMakePoint(edX + 281, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xDCDCAA)}];
+
+            NSString *txt = [self bufferText:tab.buf];
+            NSInteger found = 0;
+            for (NSString *ln in [txt componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+                if (ln.length >= 4) {
+                    int32_t k = dit_f168([ln characterAtIndex:0], [ln characterAtIndex:1], [ln characterAtIndex:2], [ln characterAtIndex:3]);
+                    if (k == 1) found++;
+                }
+            }
+            int32_t total = (int32_t)(found + self.mergeResolved);
+            int32_t rem = dit_f169(total, (int32_t)self.mergeResolved);
+            NSString *mstatus = dit_f172(total, (int32_t)self.mergeResolved)
+                ? [NSString stringWithFormat:@"Merge status: CLEAN (no active <<<<<<< markers in %@)   |   Resolved this session: %ld", tab.title, (long)self.mergeResolved]
+                : [NSString stringWithFormat:@"Merge status: %d conflict(s) remaining in %@   |   Resolved: %ld\nUse Accept Current / Accept Incoming / Accept Both above to resolve the first hunk.", rem, tab.title, (long)self.mergeResolved];
+            [mstatus drawInRect:NSMakeRect(edX + 14, py + 66, W - edX - 28, kPanelH - 74) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+        } else if (self.panelTab == 6) {
+            // AI panel (src/ai.dt: f178..f182)
+            NSArray<NSString *> *modes = @[@"Ask", @"Edit", @"Agent"];
+            CGFloat mx = edX + 14;
+            for (NSInteger m = 0; m < 3; m++) {
+                CGFloat mw = (m == 2) ? 64 : 52;
+                BOOL act = (self.aiMode == m);
+                drawRoundedBox(NSMakeRect(mx, py + 34, mw, 22), 5, act ? colorFromRGB(0x1E354A) : colorFromRGB(0x2B2B2F), act ? colorFromRGB(0x4FC1FF) : borderColor);
+                [modes[m] drawAtPoint:NSMakePoint(mx + 14, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: act ? colorFromRGB(0x4FC1FF) : fgColor}];
+                mx += mw + 8;
+            }
+            drawRoundedBox(NSMakeRect(edX + 218, py + 34, 78, 22), 5, colorFromRGB(0x332B44), colorFromRGB(0xC586C0));
+            [@"Suggest" drawAtPoint:NSMakePoint(edX + 232, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xC586C0)}];
+            drawRoundedBox(NSMakeRect(edX + 304, py + 34, 72, 22), 5, colorFromRGB(0x1E3A24), colorFromRGB(0x89D185));
+            [@"Accept" drawAtPoint:NSMakePoint(edX + 318, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0x89D185)}];
+            drawRoundedBox(NSMakeRect(edX + 384, py + 34, 72, 22), 5, colorFromRGB(0x3C2324), colorFromRGB(0xF48771));
+            [@"Dismiss" drawAtPoint:NSMakePoint(edX + 396, py + 38) withAttributes:@{NSFontAttributeName: uiBold, NSForegroundColorAttributeName: colorFromRGB(0xF48771)}];
+
+            NSString *ghostLine = self.aiGhostActive
+                ? [NSString stringWithFormat:@"Ghost preview: %@", self.aiGhostText]
+                : @"Ghost preview: (inactive)";
+            NSString *aiBody = [NSString stringWithFormat:@"Mode: %@   |   Turns: %ld   |   Pure-Dit engine: src/ai.dt\n%@\n%@",
+                                modes[self.aiMode], (long)self.aiTurns, ghostLine, self.aiLog];
+            [aiBody drawInRect:NSMakeRect(edX + 14, py + 66, W - edX - 28, kPanelH - 74) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
         } else {
-            CGFloat textH = (self.panelTab == 0) ? (kPanelH - 68) : (kPanelH - 42);
-            [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, textH) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+            NSString *bodyText = self.terminalOutput;
+            if (self.panelTab == 1) {
+                int32_t pe = dit_f121(tab.buf), be = dit_f122(tab.buf), ce = dit_f123(tab.buf), te = dit_f124(tab.buf);
+                bodyText = (te == 0)
+                    ? [NSString stringWithFormat:@"No problems detected in %@.\nAll brackets (), [], {} are balanced.", tab.title]
+                    : [NSString stringWithFormat:@"%d problem(s) in %@:\n  • Unbalanced () : %d\n  • Unbalanced [] : %d\n  • Unbalanced {} : %d", te, tab.title, pe, be, ce];
+            }
+            if (self.panelTab == 2 && self.diffColoredMode) {
+                NSArray<NSString *> *dlines = [bodyText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+                CGFloat dy = py + 34;
+                for (NSString *dl in dlines) {
+                    if (dy > py + kPanelH - 16) break;
+                    NSColor *dc = fgColor;
+                    if ([dl hasPrefix:@"+"] && ![dl hasPrefix:@"+++"]) {
+                        [colorFromRGB(0x1E3A24) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
+                        dc = colorFromRGB(0x89D185);
+                    } else if ([dl hasPrefix:@"-"] && ![dl hasPrefix:@"---"]) {
+                        [colorFromRGB(0x422022) setFill]; NSRectFill(NSMakeRect(edX + 10, dy, W - edX - 24, 15));
+                        dc = colorFromRGB(0xF48771);
+                    } else if ([dl hasPrefix:@"@@"]) {
+                        dc = colorFromRGB(0x4FC1FF);
+                    }
+                    [dl drawAtPoint:NSMakePoint(edX + 14, dy) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: dc}];
+                    dy += 15;
+                }
+            } else {
+                CGFloat textH = (self.panelTab == 0) ? (kPanelH - 68) : (kPanelH - 42);
+                [bodyText drawInRect:NSMakeRect(edX + 14, py + 34, W - edX - 28, textH) withAttributes:@{NSFontAttributeName: monoSm, NSForegroundColorAttributeName: fgColor}];
+            }
         }
     } else {
         self.termInput.hidden = YES;
@@ -2762,7 +3130,8 @@ static const CGFloat kLineH     = 21.0;
     int32_t errs = dit_f124(tab.buf);
     int32_t bytes = dit_f14(tab.buf);
     NSDictionary *stAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium], NSForegroundColorAttributeName: [NSColor whiteColor]};
-    NSString *leftStatus = [NSString stringWithFormat:@"  ⎇ %@    ⊗ %d  |  Tabs %d/%d  |  %@%@", self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.workspaceTrusted ? @"🛡 Trusted" : @"⚠ Restricted", self.splitEnabled ? @"  |  Split" : @""];
+    NSString *rmLabel = self.remoteMode == 1 ? @"⇄ SSH" : (self.remoteMode == 2 ? @"⇄ Container" : (self.remoteMode == 3 ? @"⇄ Tunnel" : @"Local"));
+    NSString *leftStatus = [NSString stringWithFormat:@"  %@  |  ⎇ %@    ⊗ %d  |  Tabs %d/%d  |  %@%@", rmLabel, self.gitBranch, errs, dit_f102(self.tabMgr) + 1, dit_f101(self.tabMgr), self.workspaceTrusted ? @"🛡 Trusted" : @"⚠ Restricted", self.splitEnabled ? @"  |  Split" : @""];
     [leftStatus drawAtPoint:NSMakePoint(8, H - kStatusH + 4) withAttributes:stAttrs];
     NSString *rightStatus = [NSString stringWithFormat:@"Ln %d, Col %d   %d B   UTF-8   LF   %@%@%@   Pure Dit  ", dit_f24(tab.buf) + 1, dit_f25(tab.buf) + 1, bytes, self.wordWrap ? @"Wrap  " : @"", self.renderWhitespace ? @"WS  " : @"", mode == 0 ? @"Dark+" : @"Light+"];
     NSSize rs = [rightStatus sizeWithAttributes:stAttrs];

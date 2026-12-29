@@ -1,0 +1,18 @@
+;; DitEditor / src/utf8.dt
+;; Pure-Dit UTF-8 lead-byte decoding, EOL helpers, and width hints
+;; Function IDs: f210..f214
+
+;; f210: utf8_byte_len(lead_byte) -> 1 (<128), 2 (192..223), 3 (224..239), 4 (240..247), 0 (invalid/cont)
+f210 i>i ~ < 0 #0 #0 ~ < 0 #128 #1 ~ < 0 #192 #0 ~ < 0 #224 #2 ~ < 0 #240 #3 ~ < 0 #248 #4 #0
+
+;; f211: utf8_is_cont(b) -> 1 if 128 <= b <= 191, else 0
+f211 i>i ~ < 0 #128 #0 ~ > 0 #191 #0 #1
+
+;; f212: eol_is_crlf(c0, c1) -> 1 if c0==13 and c1==10, else 0
+f212 ii>i ~ = 0 #13 ~ = 1 #10 #1 #0 #0
+
+;; f213: eol_next_mode(mode) -> toggles 0 (LF) <-> 1 (CRLF)
+f213 i>i ~ = 0 #0 #1 #0
+
+;; f214: utf8_is_wide_guess(codepoint) -> 1 if cp >= 4352 (basic CJK/emoji width hint), else 0
+f214 i>i ~ < 0 #4352 #0 #1

@@ -1,0 +1,24 @@
+;; DitEditor / src/tasks.dt
+;; Deterministic task runner & problem matcher counters
+;; Layout at tr ptr:
+;;   [0] = task_count
+;;   [1] = active_idx
+;;   [2] = error_count
+;;   [3] = warn_count
+;;   [4] = last_exit_code
+;; Function IDs: f163..f167
+
+;; f163: tasks_new() -> allocates task runner state
+f163 >i S L0 H#5 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 S [ + 0 #4 #0 0
+
+;; f164: tasks_finish(tr, exit_code) -> records exit code, returns 1 if success (0), 0 otherwise
+f164 ii>i S [ + 0 #4 1 ~ = 1 #0 #1 #0
+
+;; f165: tasks_record_problem(tr, severity) -> severity 1=error, 2=warning; returns updated total
+f165 ii>i S ~ = 1 #1 S [ + 0 #2 + ] + 0 #2 #1 #0 ~ = 1 #2 S [ + 0 #3 + ] + 0 #3 #1 #0 #0 + ] + 0 #2 ] + 0 #3
+
+;; f166: tasks_error_count(tr) -> recorded errors
+f166 i>i ] + 0 #2
+
+;; f167: tasks_warn_count(tr) -> recorded warnings
+f167 i>i ] + 0 #3

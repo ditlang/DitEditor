@@ -1,0 +1,18 @@
+;; DitEditor / src/emmet.dt
+;; Pure-Dit Emmet abbreviation tokenizer & linked-editing tag matcher
+;; Function IDs: f150..f154
+
+;; f150: emmet_is_abbr_char(ch) -> 1 if valid Emmet token char
+f150 i>i ~ < 0 #33 #0 ~ > 0 #125 #0 #1
+
+;; f151: emmet_is_combinator(ch) -> 1 for '>' (62), '+' (43), '*' (42)
+f151 i>i ~ = 0 #62 #1 ~ = 0 #43 #1 ~ = 0 #42 #1 #0
+
+;; f152: emmet_tag_kind(ch) -> 1=class '.', 2=id '#', 3=child '>', 4=mult '*', 5=sibling '+', 0=other
+f152 i>i ~ = 0 #46 #1 ~ = 0 #35 #2 ~ = 0 #62 #3 ~ = 0 #42 #4 ~ = 0 #43 #5 #0
+
+;; f153: linked_tags_match(open_hash, close_hash) -> 1 if non-zero matching tag hashes
+f153 ii>i ~ = 0 #0 #0 ~ = 0 1 #1 #0
+
+;; f154: emmet_clamp_repeat(n) -> clamps repeat multiplier to [1, 100]
+f154 i>i ~ < 0 #1 #1 ~ > 0 #100 #100 0

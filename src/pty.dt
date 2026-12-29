@@ -1,0 +1,20 @@
+;; DitEditor / src/pty.dt
+;; Pure-Dit PTY terminal state (zero effects)
+;; Layout at p ptr:
+;;   [0] = cmd_count
+;;   [1] = last_exit
+;;   [2] = alt_screen
+;;   [3] = tab_count
+;; Function IDs: f235..f238
+
+;; f235: pty_new() -> allocates PTY state (tab_count=1, rest 0)
+f235 >i S L0 H#4 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #1 0
+
+;; f236: pty_record_cmd(p, exit_code) -> increments cmd_count, stores last_exit, returns cmd_count
+f236 ii>i S L2 + ] 0 #1 S [ 0 2 S [ + 0 #1 1 2
+
+;; f237: pty_set_alt(p, on) -> stores & returns alt_screen
+f237 ii>i S [ + 0 #2 1 1
+
+;; f238: pty_add_tab(p) -> increments tab_count & returns new tab_count
+f238 i>i S L1 + ] + 0 #3 #1 S [ + 0 #3 1 1

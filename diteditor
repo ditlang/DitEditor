@@ -16,6 +16,40 @@ if [ -z "$DIT_BIN" ]; then
   fi
 fi
 
+DITC_BIN="${DITC:-}"
+if [ -z "$DITC_BIN" ] && [ -x "$ROOT/../Dit/build/ditc" ]; then
+  DITC_BIN="$ROOT/../Dit/build/ditc"
+fi
+
+expand_dit() {
+  local entry="$1"
+  local out="$2"
+  python3 - "$entry" "$out" <<'PY'
+import pathlib, re, sys
+seen = set()
+def expand(p):
+    p = pathlib.Path(p).resolve()
+    if p in seen:
+        return ""
+    seen.add(p)
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^u\s+(\S+)", line)
+        if m:
+            out.append(expand(m.group(1)))
+        elif line.strip().startswith(";;") or line.strip().startswith("#"):
+            continue
+        elif line.strip():
+            out.append(line)
+    return "\n".join(out)
+pathlib.Path(sys.argv[2]).write_text(expand(sys.argv[1]) + "\n", encoding="utf-8")
+PY
+}
+
+is_mac_arm64() {
+  [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]
+}
+
 CMD="${1:-help}"
 shift || true
 
@@ -37,6 +71,15 @@ DitEditor Modules (src/):
   input.dt    Keyboard & VT100/ANSI escape decoder (stdin)
   palette.dt  Command palette state, navigation & dispatch
   fs.dt       Buffer <-> stdout/stdin I/O helpers
+  fold.dt     Per-line code folding state
+  brackets.dt Bracket pair colorization (gold/orchid/blue)
+  emmet.dt    Emmet abbreviation tokenizer & linked-editing tag matcher
+  debug.dt    Debugger state (breakpoints, logpoints, hit counts, stepping)
+  tasks.dt    Task runner & problem matcher counters
+  merge.dt    3-way merge conflict marker detector & resolver
+  notebook.dt Interactive notebook (.ipynb) cell state machine
+  ai.dt       AI inline ghost-text suggestion & chat/agent state
+  remote.dt   Remote workspace mode (local/SSH/DevContainer/Tunnel) & trust
   render.dt   Pure-Dit ANSI terminal renderer (tabs, sidebar, palette, status)
 
 Examples:
@@ -45,13 +88,49 @@ Examples:
 EOF
     ;;
   check)
-    for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/tabs.dt src/layout.dt src/diag.dt src/input.dt src/palette.dt src/fs.dt src/font.dt src/desktop.dt src/render.dt examples/demo.dt examples/interactive.dt examples/desktop.dt tests/core_test.dt; do
-      echo "checking $f"
-      "$DIT_BIN" check "$f"
-    done
+    if is_mac_arm64 && [ -x "$ROOT/../Dit/build/dit" ]; then
+      for f in src/buffer.dt src/lines.dt src/cursor.dt src/undo.dt src/syntax.dt src/search.dt src/theme.dt src/command.dt src/tabs.dt src/layout.dt src/diag.dt src/input.dt src/palette.dt src/fs.dt src/fold.dt src/brackets.dt src/emmet.dt src/debug.dt src/tasks.dt src/merge.dt src/notebook.dt src/ai.dt src/remote.dt src/font.dt src/desktop.dt src/render.dt examples/demo.dt examples/interactive.dt examples/desktop.dt tests/core_test.dt; do
+        echo "checking $f"
+        "$DIT_BIN" check "$f"
+      done
+    else
+      [ -n "$DITC_BIN" ] || { echo "error: ditc not found. Build Dit/build/ditc or set DITC=/path/to/ditc" >&2; exit 1; }
+      mkdir -p build
+      echo "checking src/engine.dt (via ditc + clang)"
+      expand_dit "src/engine.dt" "build/engine.expanded.dt"
+      "$DITC_BIN" < "build/engine.expanded.dt" > "build/dit_engine.ll"
+      clang -O2 -Wno-override-module -c -x ir "build/dit_engine.ll" -o "build/dit_engine.o"
+      echo "ok: src/engine.dt compiled cleanly to build/dit_engine.o"
+    fi
     ;;
   test)
-    "$DIT_BIN" run tests/core_test.dt
+    if is_mac_arm64 && [ -x "$ROOT/../Dit/build/dit" ]; then
+      "$DIT_BIN" run tests/core_test.dt
+    else
+      [ -n "$DITC_BIN" ] || { echo "error: ditc not found. Build Dit/build/ditc or set DITC=/path/to/ditc" >&2; exit 1; }
+      mkdir -p build
+      expand_dit "tests/core_test.dt" "build/core_test.expanded.dt"
+      "$DITC_BIN" < "build/core_test.expanded.dt" > "build/core_test.ll"
+      clang -O2 -Wno-override-module -x ir "build/core_test.ll" -o "build/core_test"
+      ./build/core_test
+    fi
+    ;;
+  engine)
+    mkdir -p build
+    if is_mac_arm64 && [ -x "$ROOT/../Dit/build/dit" ]; then
+      "$DIT_BIN" build --lib src/engine.dt build/dit_engine.o
+    else
+      [ -n "$DITC_BIN" ] || { echo "error: ditc not found. Build Dit/build/ditc or set DITC=/path/to/ditc" >&2; exit 1; }
+      expand_dit "src/engine.dt" "build/engine.expanded.dt"
+      "$DITC_BIN" < "build/engine.expanded.dt" > "build/dit_engine.ll"
+      clang -O2 -Wno-override-module -c -x ir "build/dit_engine.ll" -o "build/dit_engine.o"
+    fi
+    ls -lh build/dit_engine.o
+    ;;
+  cli)
+    "$ROOT/diteditor" engine
+    clang -O2 desktop/cli_main.c desktop/lsp_client.c desktop/pty_shell.c desktop/platform_tui.c desktop/tui_main.c build/dit_engine.o -o build/diteditor-cli
+    ./build/diteditor-cli "$@"
     ;;
   run)
     "$DIT_BIN" run examples/demo.dt
@@ -63,7 +142,7 @@ EOF
     APP="build/DitEditor.app"
     MACOS="$APP/Contents/MacOS"
     mkdir -p "$MACOS"
-    "$DIT_BIN" build --lib src/engine.dt build/dit_engine.o
+    "$ROOT/diteditor" engine
     clang -O2 -fobjc-arc -framework Cocoa desktop/main.m build/dit_engine.o -o "$MACOS/DitEditor"
     cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,7 +158,7 @@ EOF
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.3.0</string>
+  <string>0.4.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -136,15 +215,19 @@ DitEditor CLI (pure Dit VS Code alternative)
 
 Usage:
   ./diteditor list                   List core modules and examples
-  ./diteditor check                  Type & effect check all 18 .dt files
+  ./diteditor check                  Check pure-Dit modules (dit on macOS ARM64, ditc+clang on Linux/x86_64)
   ./diteditor test                   Run deterministic pure-Dit assertion suite
+  ./diteditor engine                 Compile pure-Dit engine to build/dit_engine.o
+  ./diteditor cli                    Build & run cross-platform C CLI host (Linux/macOS)
+  ./diteditor app                    Build native macOS DitEditor.app
   ./diteditor run                    Run the full-feature ANSI editor demo
   ./diteditor interactive            Run stdin-driven interactive editing session
   ./diteditor build [app] [out]      Compile demo/interactive to native binary
   ./diteditor bench                  Print binary sizes and render timing
 
 Env:
-  DIT=/path/to/dit   Override path to the Dit compiler binary
+  DIT=/path/to/dit     Override path to the Dit compiler binary
+  DITC=/path/to/ditc   Override path to the LLVM ditc compiler binary
 EOF
     ;;
 esac

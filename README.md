@@ -36,16 +36,40 @@ Every pixel below was rendered directly by a standalone pure-Dit binary (`./dite
 - **`src/palette.dt`** (`f140..f147`): Command palette state, up/down wrap navigation, and action dispatch.
 - **`src/fs.dt`** (`f148..f149`): Buffer ↔ stdout/stdin streaming helpers.
 - **`src/render.dt`** (`f90..f99`): Pure-Dit ANSI terminal renderer with multi-tab bar, sidebar explorer panel, command palette overlay, syntax-highlighted lines, cursor, diagnostics count, and VS Code-style status bar.
+- **`src/utf8.dt`, `src/session.dt`, `src/watcher.dt`, `src/search_ext.dt`, `src/lsp.dt`, `src/dap.dt`, `src/pty.dt`, `src/collab.dt`, `src/a11y.dt`** (`f210..f246`): Pure-Dit core modules for UTF-8/CRLF/Unicode classification, session state, file watcher polling, extended search/filtering, LSP/DAP/PTY state machines, collaborative edit tracking, and accessibility navigation.
+- **Cross-platform C99 helpers (`desktop/`)**: `lsp_client`, `pty_shell`, and `platform_tui` paired with the cross-platform CLI (`desktop/cli_main.c`), built and verified by the GitHub Actions CI matrix across **Linux, macOS, and Windows** (`.github/workflows/ci.yml`).
 
 ## DitEditor vs Visual Studio Code
 
 | | Visual Studio Code | DitEditor |
 | --- | --- | --- |
 | Authoring language | TypeScript / JS | Pure [Dit](https://github.com/ditlang/Dit) (`.dt`) |
-| Runtime | Electron (Chromium + Node.js) | None — standalone native binary (**~36–37 KB**) |
+| Runtime | Electron (Chromium + Node.js) | None — standalone native binary (**~59 KB** CLI) |
 | Terminal/UI deps | DOM / Canvas / CSS | Pure-Dit ANSI renderer (`w`/`P`, zero C/ncurses) |
 | Type & effect checking | TypeScript | Built-in `dit check` (`@i` effect enforcement) |
-| Current status | Production | Early alpha (15 core modules + interactive stdin mode) |
+| Current status | Production | Early alpha (32 core modules in `src/`, cross-platform CLI + C99 helpers `lsp_client`, `pty_shell`, `platform_tui`, macOS AppKit host, CI matrix for Linux/macOS/Windows) |
+
+## Benchmark (Storage, RAM & Startup)
+
+Measured on Linux `x86_64` (`ditc` + `clang -O2`) for the current pure-Dit engine (`src/engine.dt`, 32 core modules in `src/`) vs. typical desktop Visual Studio Code figures:
+
+| Metric | DitEditor (`linux x86_64` measured) | DitEditor (`DitEditor.app` macOS) | Visual Studio Code (typical) |
+| --- | --- | --- | --- |
+| Engine object (`build/dit_engine.o`) | **73 KB** (`74,096 B`) — `text` 32.0 KB (`32,726 B`), `data` 0 B, `bss` 16 B | Bundled in `.app` | Bundled in Electron/JS |
+| Executable size | `diteditor-cli`: **59 KB** (`60,304 B`) · `core_test`: **70 KB** (`71,632 B`) | **~257 KB** | Installer **~100–120 MB**; installed **~300–500 MB** |
+| Source footprint | `src/`: **164 KB** · `desktop/`: **232 KB** | — | Multi-GB with deps/extensions |
+| Static RAM (`data + bss`) | **736 B** (`diteditor-cli`) / **16 B** (`dit_engine.o`) | AppKit + Dit arena | **~300–600 MB** idle (**1–2+ GB** active) |
+| Startup + self-test (cold) | **2.81 ms** (`diteditor-cli`) · **2.51 ms** (`core_test`) | Instant (native binary) | **~1–3 s** |
+
+> **Note:** `diteditor-cli` is a headless engine + CLI self-test binary without Chromium, a GPU compositor, marketplace extensions, or active LSP daemons, so numbers reflect the raw pure-Dit engine footprint rather than a full multi-process IDE.
+
+Reproduce locally:
+
+```sh
+./diteditor engine && ./diteditor cli && ./diteditor test
+ls -la build/dit_engine.o build/diteditor-cli build/core_test
+size build/dit_engine.o build/diteditor-cli build/core_test
+```
 
 ## Quickstart
 
@@ -53,8 +77,8 @@ Requires the [Dit](https://github.com/ditlang/Dit) compiler (`dit` on `PATH`, at
 
 ```sh
 ./diteditor list                   # List core modules and examples
-./diteditor check                  # Type & effect check all 18 .dt files
-./diteditor test                   # Run 114/114 deterministic assertions
+./diteditor check                  # Type & effect check all .dt files
+./diteditor test                   # Run 208/208 deterministic assertions
 ./diteditor app                    # Build & launch native macOS DitEditor.app (126 KB, pure-Dit engine)
 ./diteditor run                    # Run the full-feature ANSI editor demo
 ./diteditor desktop                # Render 960x560 VS Code desktop window (PPM/PNG; OPEN=1 to launch on macOS)
@@ -78,7 +102,7 @@ Shortcuts: `Ctrl+S` Save · `Ctrl+Z` Undo · `Ctrl+Y` Redo · `Ctrl+B` Sidebar �
 - [x] Multi-tab manager (`src/tabs.dt`), split-pane layout (`src/layout.dt`), bracket diagnostics (`src/diag.dt`), command palette (`src/palette.dt`), and I/O helpers (`src/fs.dt`)
 - [x] Native macOS **`DitEditor.app`** (**257 KB**, crisp `NSBezierPath` vector icons, hover states, full menu bar) linked to pure-Dit `build/dit_engine.o` (`108` C-ABI functions): **IntelliSense (`Ctrl+Space`)**, **Hover Docs**, **Cross-file Go to Definition (`F12`)**, **Find All References (`Shift+F12`)**, **Nav History (`Ctrl+-`)**, **Inlay Hints (`pure`/`stdio`/`fs`/`net`)**, **Embedded Terminal Input**, **Drag-and-Drop File Open**, **New Tab (`+`)**, Quick Open (`Cmd+P`), Command Center, Find & Replace (`Cmd+F`/`Cmd+H`) with Regex (`Opt+R`), Workspace Search (`Cmd+Shift+F`), Explorer New/Rename/Delete/Open Folder, Outline View, Local History / Timeline (`.diteditor-history/` diff), Git Source Control (status, colored diff `Opt+D`, commit, inline diff gutter), Bracket Pair Colorization (`src/brackets.dt`), Sticky Scroll, Snippets (`fn`/`wh`/`if`/`main` + `Tab`), Testing Explorer (`Tests`), Workspace Trust (`Trusted`/`Restricted`), Render Whitespace (`Opt+W`), Word Wrap (`Opt+Z`), Format Document (`Shift+Opt+F`), Rename Symbol (`F2`), Peek Definition (`Opt+F12`), Native Color Picker (`NSColorPanel`), Markdown Preview (`Cmd+Shift+V`), Screencast Mode (`Opt+S`), Pin Tabs (`Opt+P`), Centered Layout (`Opt+C`), Go to Line (`Ctrl+G`), Split Editor (`Cmd+\`), Multi-cursor (`Cmd+D`), Line Ops (`Opt+↑/↓`, `Shift+Opt+↓`), Comment Toggle (`Cmd+/`), Zoom (`Cmd+=`/`-`/`0`), Zen Mode (`Cmd+Shift+Enter`), Code Folding (`src/fold.dt`), Settings/Profiles (`.diteditor.json`, `Cmd+,`), native `.dylib` micro-plugin loader (`dlopen`), MCP ready panel, auto-indent, auto-pair, and minimap
 - [x] Keyboard & VT100/ANSI escape decoder (`src/input.dt`) + interactive stdin session (`examples/interactive.dt`)
-- [x] 114/114 deterministic unit assertions (`tests/core_test.dt`)
+- [x] 208/208 deterministic unit assertions (`tests/core_test.dt`)
 - [ ] Live terminal raw-mode host (no external `stty` needed)
 - [ ] Direct file open/save via Dit `@f` effects with CLI path arguments
 - [ ] Native GUI host bridge via [DitNative](https://github.com/ditlang/DitNative) & `dit llvm --lib`

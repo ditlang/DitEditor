@@ -1,0 +1,16 @@
+;; DitEditor / src/kanban.dt
+;; Pure-Dit Kanban board state machine (TODO=0, IN PROGRESS=1, DONE=2)
+;; Layout at kb ptr:
+;;   [0] = cap (max cards)
+;;   [1] = count (active cards)
+;;   [2..2+cap-1] = column per card (0=TODO, 1=IN PROGRESS, 2=DONE)
+;; Function IDs: f187..f189
+
+;; f187: kb_new(cap) -> allocates kanban board
+f187 i>i S L1 H + 0 #2 S [ 1 0 S [ + 1 #1 #0 1
+
+;; f188: kb_add(kb, col) -> appends card in column (clamped 0..2), returns index or -1
+f188 ii>i S L2 ] 0 S L3 ] + 0 #1 S L4 ~ < 1 #0 #0 ~ > 1 #2 #2 1 ~ < 3 2 S [ + + 0 #2 3 4 S [ + 0 #1 + 3 #1 3 #-1
+
+;; f189: kb_advance(kb, idx) -> cycles card column (0->1->2->0), returns new column (-1 if OOB)
+f189 ii>i S L2 ] + 0 #1 ~ < 1 #0 #-1 ~ < 1 2 S L3 + ] + 0 + #2 1 #1 S L4 ~ > 3 #2 #0 3 S [ + + 0 #2 1 4 4 #-1

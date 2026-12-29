@@ -1,0 +1,20 @@
+;; DitEditor / src/dap.dt
+;; Pure-Dit DAP debug session state (zero effects)
+;; Layout at p ptr:
+;;   [0] = state (0=idle, 1=running, 2=stopped)
+;;   [1] = frame_depth
+;;   [2] = watch_count
+;;   [3] = eval_seq
+;; Function IDs: f231..f234
+
+;; f231: dap_new() -> allocates DAP state
+f231 >i S L0 H#4 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 0
+
+;; f232: dap_update(p, st, depth) -> stores state & frame_depth, returns st
+f232 iii>i S [ 0 1 S [ + 0 #1 2 1
+
+;; f233: dap_set_watches(p, count) -> stores & returns count
+f233 ii>i S [ + 0 #2 1 1
+
+;; f234: dap_next_eval(p) -> increments eval_seq & returns new seq
+f234 i>i S L1 + ] + 0 #3 #1 S [ + 0 #3 1 1

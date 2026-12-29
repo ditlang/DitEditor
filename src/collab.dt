@@ -1,0 +1,19 @@
+;; DitEditor / src/collab.dt
+;; Pure-Dit collaboration session state (zero effects)
+;; Layout at p ptr:
+;;   [0] = role (0=offline, 1=host, 2=guest)
+;;   [1] = peer_count
+;;   [2] = doc_rev
+;; Function IDs: f239..f242
+
+;; f239: collab_new() -> allocates collaboration state
+f239 >i S L0 H#3 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 0
+
+;; f240: collab_set_session(p, role, peers) -> stores role & peer_count, returns peers
+f240 iii>i S [ 0 1 S [ + 0 #1 2 2
+
+;; f241: collab_bump_rev(p) -> increments doc_rev & returns new rev
+f241 i>i S L1 + ] + 0 #2 #1 S [ + 0 #2 1 1
+
+;; f242: collab_is_active(p) -> 1 if role > 0 and peer_count > 0, else 0
+f242 i>i ~ > ] 0 #0 ~ > ] + 0 #1 #0 #1 #0 #0

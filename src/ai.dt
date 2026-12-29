@@ -1,0 +1,24 @@
+;; DitEditor / src/ai.dt
+;; Deterministic AI inline ghost-text suggestion & chat/agent mode state
+;; Layout at ai ptr:
+;;   [0] = ghost_active (0/1)
+;;   [1] = ghost_offset
+;;   [2] = ghost_len
+;;   [3] = mode (0=ask/chat, 1=edit, 2=agent)
+;;   [4] = turn_count
+;; Function IDs: f178..f182
+
+;; f178: ai_new() -> allocates AI state
+f178 >i S L0 H#5 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 S [ + 0 #3 #0 S [ + 0 #4 #0 0
+
+;; f179: ai_suggest(ai, offset, len) -> activates ghost-text completion if len > 0
+f179 iii>i ~ > 2 #0 S [ 0 #1 S [ + 0 #1 1 S [ + 0 #2 2 #1 S [ 0 #0 #0
+
+;; f180: ai_accept(ai) -> accepts active ghost text, clears flag, returns length (0 if inactive)
+f180 i>i S L1 ] 0 ~ = 1 #1 S [ 0 #0 ] + 0 #2 #0
+
+;; f181: ai_dismiss(ai) -> dismisses ghost text, returns 0
+f181 i>i S [ 0 #0 S [ + 0 #2 #0 #0
+
+;; f182: ai_chat_turn(ai, mode) -> updates mode (0..2), increments turn count, returns turn count
+f182 ii>i S L2 + ] + 0 #4 #1 S [ + 0 #3 1 S [ + 0 #4 2 2
