@@ -24,6 +24,8 @@ DitEditor is part of the Dit ecosystem:
 
 ```text
 ditlang/Dit          Compiler & language (ARM64 bootstrap, LLVM IR, C-ABI --lib)
+ditlang/DitOS        Universal bare-metal microkernel OS (`plugins/ditos_tasks.sh`)
+ditlang/DitShield    Bare-metal security microkernel & 9-language SDK
 ditlang/DitNative    Cross-platform UI framework
 ditlang/DitDesktop   Windowing & OS shell (window, vector icons, dialogs, clipboard)
 ditlang/DitEditor    This repo — native code editor built on Dit + DitDesktop
