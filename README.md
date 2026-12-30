@@ -106,7 +106,7 @@ Thin native shims where direct OS access or string/JSON formatting makes more se
 
 ## Status
 
-DitEditor is an **alpha** project built in the open. CI runs across Linux, macOS, and Windows via GitHub Actions (`.github/workflows/ci.yml`), with a native macOS AppKit host (`desktop/main.m`) alongside the cross-platform `DitDesktop` and CLI hosts.
+DitEditor is an **alpha** project built in the open. It builds locally on Linux, macOS (`./diteditor` + native AppKit `desktop/main.m`), and Windows (`.\diteditor.ps1`), alongside the cross-platform `DitDesktop` and CLI hosts.
 
 ## License
 
