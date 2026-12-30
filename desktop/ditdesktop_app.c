@@ -34,7 +34,9 @@ extern int32_t dit_f45(int32_t x, int32_t y, int32_t active_tab, int32_t active_
 
 /* Keysym constants (X11 / GTK / portable subset) */
 #define KEY_BACKSPACE   0xFF08
+#define KEY_TAB         0xFF09
 #define KEY_RETURN      0xFF0D
+#define KEY_ESCAPE      0xFF1B
 #define KEY_HOME        0xFF50
 #define KEY_LEFT        0xFF51
 #define KEY_UP          0xFF52
@@ -125,6 +127,14 @@ typedef struct {
     int32_t fb_w;
     int32_t fb_h;
     int32_t explorer_collapsed;
+    /* Overlay modes: 0=none, 1=find, 2=workspace_search, 3=quick_open, 4=palette, 5=goto_line */
+    int32_t overlay_mode;
+    char overlay_query[64];
+    int32_t overlay_sel;
+    int32_t find_match_pos;
+    int32_t find_match_count;
+    int32_t ac_visible;
+    int32_t ac_sel;
     char status_msg[64];
     EditorTab tabs[DIT_MAX_TABS];
     KanbanCard cards[DIT_MAX_CARDS];
@@ -819,14 +829,308 @@ static void render_frame(int32_t req_w, int32_t req_h) {
     dit_fb_draw_text(fb, w, h, w - rlen * DIT_FONT_W - 14, status_y + 7, right_st, COL_TEXT_BRIGHT);
 }
 
+/* --- Interactive IDE Overlays: Find, Workspace Search, Quick Open, Palette, Go to Line, Autocomplete --- */
+static const char *k_ac_items[] = {
+    "f0 >v@i",
+    "f10 i>i + 0 #1",
+    "buf_new",
+    "tabs_open",
+    "dbg_add_bp",
+    "kb_advance",
+    "lsp_set_state",
+    "u src/buffer.dt"
+};
+#define AC_ITEM_COUNT 8
+
+static const char *k_palette_items[] = {
+    "File: Save (Ctrl+S)",
+    "View: Toggle Explorer",
+    "Edit: Toggle Comment (Ctrl+/)",
+    "Edit: Find in File (Ctrl+F)",
+    "Search: Workspace (Ctrl+Shift+F)",
+    "Go: Go to Line (Ctrl+G)",
+    "View: Panel TERMINAL",
+    "View: Panel DEBUG",
+    "View: Panel TASKS (Kanban)",
+    "View: Panel MERGE",
+    "View: Panel AI"
+};
+#define PALETTE_ITEM_COUNT 11
+
+static char to_lower_ascii(char c) {
+    return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+}
+
+static int str_contains_ci(const char *hay, const char *needle) {
+    if (!needle || !needle[0]) return 1;
+    if (!hay) return 0;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] && to_lower_ascii(p[i]) == to_lower_ascii(needle[i])) i++;
+        if (i == nlen) return 1;
+    }
+    return 0;
+}
+
+static void run_find_in_tab(EditorTab *tab, const char *query, int32_t advance) {
+    g_app.find_match_count = 0;
+    if (!query || !query[0]) return;
+    int32_t len = gb_len(&tab->buf);
+    int32_t qlen = (int32_t)strlen(query);
+    if (qlen > len) return;
+    int32_t start = advance ? (tab->buf.gap_start + 1) : 0;
+    int32_t first_hit = -1;
+    int32_t next_hit = -1;
+    for (int32_t pos = 0; pos <= len - qlen; pos++) {
+        int match = 1;
+        for (int32_t j = 0; j < qlen; j++) {
+            if (to_lower_ascii(gb_at(&tab->buf, pos + j)) != to_lower_ascii(query[j])) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            g_app.find_match_count++;
+            if (first_hit < 0) first_hit = pos;
+            if (next_hit < 0 && pos >= start) next_hit = pos;
+        }
+    }
+    int32_t target = (next_hit >= 0) ? next_hit : first_hit;
+    if (target >= 0) {
+        g_app.find_match_pos = target;
+        gb_move_cursor(&tab->buf, target);
+    }
+}
+
+static void jump_to_line_num(EditorTab *tab, int32_t target_line) {
+    if (target_line < 1) target_line = 1;
+    int32_t len = gb_len(&tab->buf);
+    int32_t line = 1;
+    int32_t pos = 0;
+    while (pos < len && line < target_line) {
+        if (gb_at(&tab->buf, pos) == '\n') line++;
+        pos++;
+    }
+    gb_move_cursor(&tab->buf, pos);
+    snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Ln %d", line);
+}
+
+static void toggle_line_comment(EditorTab *tab) {
+    move_cursor_line_edge(&tab->buf, 0);
+    int32_t len = gb_len(&tab->buf);
+    int32_t pos = tab->buf.gap_start;
+    if (pos + 1 < len && gb_at(&tab->buf, pos) == ';' && gb_at(&tab->buf, pos + 1) == ';') {
+        gb_delete(&tab->buf);
+        gb_delete(&tab->buf);
+        if (pos < gb_len(&tab->buf) && gb_at(&tab->buf, pos) == ' ') gb_delete(&tab->buf);
+    } else {
+        gb_insert_char(&tab->buf, ';');
+        gb_insert_char(&tab->buf, ';');
+        gb_insert_char(&tab->buf, ' ');
+    }
+    tab->dirty = 1;
+    tab_push_undo(tab);
+}
+
+static void accept_autocomplete(EditorTab *tab) {
+    if (g_app.ac_sel < 0 || g_app.ac_sel >= AC_ITEM_COUNT) g_app.ac_sel = 0;
+    const char *text = k_ac_items[g_app.ac_sel];
+    for (const char *p = text; *p; p++) gb_insert_char(&tab->buf, *p);
+    tab->dirty = 1;
+    tab_push_undo(tab);
+    g_app.ac_visible = 0;
+    snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Inserted %s", text);
+}
+
+static void execute_palette_cmd(EditorTab *tab, int32_t idx) {
+    g_app.overlay_mode = 0;
+    switch (idx) {
+        case 0: tab_save(tab); break;
+        case 1: g_app.explorer_collapsed = !g_app.explorer_collapsed; break;
+        case 2: toggle_line_comment(tab); break;
+        case 3: g_app.overlay_mode = 1; g_app.overlay_query[0] = '\0'; break;
+        case 4: g_app.overlay_mode = 2; g_app.overlay_query[0] = '\0'; break;
+        case 5: g_app.overlay_mode = 5; g_app.overlay_query[0] = '\0'; break;
+        case 6: g_app.active_panel = 0; break;
+        case 7: g_app.active_panel = 1; break;
+        case 8: g_app.active_panel = 2; break;
+        case 9: g_app.active_panel = 3; break;
+        case 10: g_app.active_panel = 4; break;
+        default: break;
+    }
+}
+
+static void draw_overlays(uint8_t *fb, int32_t w, int32_t h) {
+    /* Autocomplete popup */
+    if (g_app.ac_visible) {
+        int32_t ox = 290, oy = 112, ow = 230, oh = 16 + AC_ITEM_COUNT * 18;
+        dit_fb_fill_rect(fb, w, h, ox, oy, ow, oh, COL_SIDEBAR);
+        dit_fb_draw_border(fb, w, h, ox, oy, ow, oh, COL_ACCENT);
+        for (int32_t i = 0; i < AC_ITEM_COUNT; i++) {
+            int32_t ry = oy + 8 + i * 18;
+            if (i == g_app.ac_sel) dit_fb_fill_rect(fb, w, h, ox + 2, ry - 2, ow - 4, 17, COL_ACCENT);
+            dit_fb_draw_text(fb, w, h, ox + 10, ry, k_ac_items[i], (i == g_app.ac_sel) ? COL_TEXT_BRIGHT : COL_TEXT);
+        }
+    }
+    if (g_app.overlay_mode == 0) return;
+    if (g_app.overlay_mode == 1) {
+        /* Find in File bar (top right) */
+        int32_t ox = w - 340, oy = 68, ow = 310, oh = 34;
+        dit_fb_fill_rect(fb, w, h, ox, oy, ow, oh, COL_SIDEBAR);
+        dit_fb_draw_border(fb, w, h, ox, oy, ow, oh, COL_ACCENT);
+        char line[96];
+        snprintf(line, sizeof(line), "Find: %s  (%d)", g_app.overlay_query, g_app.find_match_count);
+        dit_fb_draw_text_max(fb, w, h, ox + 10, oy + 11, line, 36, COL_TEXT_BRIGHT);
+        return;
+    }
+    /* Centered modal overlay (Quick Open / Workspace Search / Command Palette / Go to Line) */
+    int32_t ow = 440, ox = (w - ow) / 2, oy = 46;
+    const char *hdr = (g_app.overlay_mode == 2) ? "Workspace Search"
+                    : (g_app.overlay_mode == 3) ? "Quick Open"
+                    : (g_app.overlay_mode == 4) ? "Command Palette"
+                    : "Go to Line";
+    int32_t max_rows = (g_app.overlay_mode == 5) ? 0 : 8;
+    int32_t oh = 44 + max_rows * 20;
+    dit_fb_fill_rect(fb, w, h, ox, oy, ow, oh, COL_SIDEBAR);
+    dit_fb_draw_border(fb, w, h, ox, oy, ow, oh, COL_ACCENT);
+    char prompt[96];
+    snprintf(prompt, sizeof(prompt), "%s: %s", hdr, g_app.overlay_query);
+    dit_fb_draw_text_max(fb, w, h, ox + 12, oy + 10, prompt, 50, COL_TEXT_BRIGHT);
+    dit_fb_fill_rect(fb, w, h, ox + 1, oy + 32, ow - 2, 1, COL_PANEL_BDR);
+    int32_t row = 0;
+    if (g_app.overlay_mode == 2 || g_app.overlay_mode == 3) {
+        for (int32_t i = 0; i < SIDEBAR_FILE_COUNT && row < max_rows; i++) {
+            if (!str_contains_ci(k_sidebar_files[i], g_app.overlay_query)) continue;
+            int32_t ry = oy + 38 + row * 20;
+            if (row == g_app.overlay_sel) dit_fb_fill_rect(fb, w, h, ox + 4, ry - 2, ow - 8, 18, COL_ACCENT);
+            dit_fb_draw_text_max(fb, w, h, ox + 14, ry, k_sidebar_files[i], 48, (row == g_app.overlay_sel) ? COL_TEXT_BRIGHT : COL_TEXT);
+            row++;
+        }
+    } else if (g_app.overlay_mode == 4) {
+        for (int32_t i = 0; i < PALETTE_ITEM_COUNT && row < max_rows; i++) {
+            if (!str_contains_ci(k_palette_items[i], g_app.overlay_query)) continue;
+            int32_t ry = oy + 38 + row * 20;
+            if (row == g_app.overlay_sel) dit_fb_fill_rect(fb, w, h, ox + 4, ry - 2, ow - 8, 18, COL_ACCENT);
+            dit_fb_draw_text_max(fb, w, h, ox + 14, ry, k_palette_items[i], 48, (row == g_app.overlay_sel) ? COL_TEXT_BRIGHT : COL_TEXT);
+            row++;
+        }
+    }
+}
+
 static void on_draw(void *ctx, int32_t width, int32_t height) {
     render_frame(width, height);
+    draw_overlays(g_app.fb, g_app.fb_w, g_app.fb_h);
     dd_blit_rgb24(ctx, g_app.fb, g_app.fb_w, g_app.fb_h);
 }
 
 static void on_key(int32_t keyval, int32_t mods) {
     g_app.last_key = keyval;
     EditorTab *tab = &g_app.tabs[g_app.active_tab];
+
+    /* Escape closes any active overlay or autocomplete popup */
+    if (keyval == KEY_ESCAPE) {
+        g_app.overlay_mode = 0;
+        g_app.ac_visible = 0;
+        dd_platform_request_redraw();
+        return;
+    }
+
+    /* Autocomplete popup handling */
+    if (g_app.ac_visible) {
+        if (keyval == KEY_UP) {
+            g_app.ac_sel = (g_app.ac_sel + AC_ITEM_COUNT - 1) % AC_ITEM_COUNT;
+            dd_platform_request_redraw(); return;
+        }
+        if (keyval == KEY_DOWN) {
+            g_app.ac_sel = (g_app.ac_sel + 1) % AC_ITEM_COUNT;
+            dd_platform_request_redraw(); return;
+        }
+        if (keyval == KEY_RETURN || keyval == '\n' || keyval == '\r' || keyval == KEY_TAB) {
+            accept_autocomplete(tab);
+            dd_platform_request_redraw(); return;
+        }
+    }
+
+    /* Active overlay modal input (Find, Workspace Search, Quick Open, Palette, Go to Line) */
+    if (g_app.overlay_mode != 0 && !(mods & DIT_MOD_CTRL)) {
+        if (keyval == KEY_UP && g_app.overlay_sel > 0) {
+            g_app.overlay_sel--;
+        } else if (keyval == KEY_DOWN && g_app.overlay_sel < 7) {
+            g_app.overlay_sel++;
+        } else if (keyval == 0x08 || keyval == 0x7F || keyval == KEY_BACKSPACE) {
+            size_t ql = strlen(g_app.overlay_query);
+            if (ql > 0) g_app.overlay_query[ql - 1] = '\0';
+            g_app.overlay_sel = 0;
+            if (g_app.overlay_mode == 1) run_find_in_tab(tab, g_app.overlay_query, 0);
+        } else if (keyval == KEY_RETURN || keyval == '\n' || keyval == '\r') {
+            if (g_app.overlay_mode == 1) {
+                run_find_in_tab(tab, g_app.overlay_query, 1);
+            } else if (g_app.overlay_mode == 5) {
+                jump_to_line_num(tab, atoi(g_app.overlay_query));
+                g_app.overlay_mode = 0;
+            } else if (g_app.overlay_mode == 2 || g_app.overlay_mode == 3) {
+                int32_t row = 0;
+                for (int32_t i = 0; i < SIDEBAR_FILE_COUNT; i++) {
+                    if (!str_contains_ci(k_sidebar_files[i], g_app.overlay_query)) continue;
+                    if (row == g_app.overlay_sel) {
+                        const char *fpath = k_sidebar_files[i];
+                        const char *slash = strrchr(fpath, '/');
+                        tab_load(tab, fpath, slash ? slash + 1 : fpath, ";; File not found\n");
+                        break;
+                    }
+                    row++;
+                }
+                g_app.overlay_mode = 0;
+            } else if (g_app.overlay_mode == 4) {
+                int32_t row = 0;
+                for (int32_t i = 0; i < PALETTE_ITEM_COUNT; i++) {
+                    if (!str_contains_ci(k_palette_items[i], g_app.overlay_query)) continue;
+                    if (row == g_app.overlay_sel) { execute_palette_cmd(tab, i); break; }
+                    row++;
+                }
+            }
+        } else if (keyval >= 0x20 && keyval <= 0x7E) {
+            size_t ql = strlen(g_app.overlay_query);
+            if (ql + 1 < sizeof(g_app.overlay_query)) {
+                g_app.overlay_query[ql] = (char)keyval;
+                g_app.overlay_query[ql + 1] = '\0';
+            }
+            g_app.overlay_sel = 0;
+            if (g_app.overlay_mode == 1) run_find_in_tab(tab, g_app.overlay_query, 0);
+        }
+        dd_platform_request_redraw();
+        return;
+    }
+
+    /* IDE overlay & editing shortcuts */
+    if ((mods & DIT_MOD_CTRL) && keyval == ' ') {
+        g_app.ac_visible = !g_app.ac_visible;
+        g_app.ac_sel = 0;
+        dd_platform_request_redraw(); return;
+    }
+    if ((mods & DIT_MOD_CTRL) && (keyval == 'f' || keyval == 'F')) {
+        g_app.overlay_mode = (mods & DIT_MOD_SHIFT) ? 2 : 1;
+        g_app.overlay_query[0] = '\0';
+        g_app.overlay_sel = 0;
+        g_app.find_match_count = 0;
+        dd_platform_request_redraw(); return;
+    }
+    if ((mods & DIT_MOD_CTRL) && (keyval == 'p' || keyval == 'P')) {
+        g_app.overlay_mode = (mods & DIT_MOD_SHIFT) ? 4 : 3;
+        g_app.overlay_query[0] = '\0';
+        g_app.overlay_sel = 0;
+        dd_platform_request_redraw(); return;
+    }
+    if ((mods & DIT_MOD_CTRL) && (keyval == 'g' || keyval == 'G')) {
+        g_app.overlay_mode = 5;
+        g_app.overlay_query[0] = '\0';
+        dd_platform_request_redraw(); return;
+    }
+    if ((mods & DIT_MOD_CTRL) && keyval == '/') {
+        toggle_line_comment(tab);
+        dd_platform_request_redraw(); return;
+    }
 
     /* Panel shortcuts: F1..F5 or Ctrl+1..5 */
     if (keyval >= KEY_F1 && keyval <= KEY_F5) {
@@ -1104,6 +1408,41 @@ int dd_platform_run_app(const char *title, int32_t width, int32_t height, const 
     uint8_t g1 = g_app.fb[(475 * g_app.fb_w + 260) * 3 + 1];
     uint8_t b1 = g_app.fb[(475 * g_app.fb_w + 260) * 3 + 2];
     if (r0 == r1 && g0 == g1 && b0 == b1) return 2;
+
+    /* Test Autocomplete (Ctrl+Space + Enter) inserts text, then Undo restores */
+    if (cbs->on_key) {
+        cbs->on_key(' ', DIT_MOD_CTRL);
+        if (!g_app.ac_visible) return 11;
+        cbs->on_key(KEY_RETURN, 0);
+        if (g_app.ac_visible || gb_len(&g_app.tabs[0].buf) <= len_before) return 12;
+        cbs->on_key('z', DIT_MOD_CTRL);
+        if (gb_len(&g_app.tabs[0].buf) != len_before) return 13;
+    }
+
+    /* Test Find (Ctrl+F + query) finds matches and Esc closes */
+    if (cbs->on_key) {
+        cbs->on_key('f', DIT_MOD_CTRL);
+        if (g_app.overlay_mode != 1) return 14;
+        cbs->on_key('s', 0); cbs->on_key('r', 0); cbs->on_key('c', 0);
+        if (g_app.find_match_count <= 0) return 15;
+        cbs->on_key(KEY_ESCAPE, 0);
+        if (g_app.overlay_mode != 0) return 16;
+    }
+
+    /* Test Quick Open (Ctrl+P), Command Palette (Ctrl+Shift+P), Go to Line (Ctrl+G), and Toggle Comment (Ctrl+/) */
+    if (cbs->on_key) {
+        cbs->on_key('p', DIT_MOD_CTRL);
+        if (g_app.overlay_mode != 3) return 17;
+        cbs->on_key('p', DIT_MOD_CTRL | DIT_MOD_SHIFT);
+        if (g_app.overlay_mode != 4) return 18;
+        cbs->on_key('g', DIT_MOD_CTRL);
+        if (g_app.overlay_mode != 5) return 19;
+        cbs->on_key(KEY_ESCAPE, 0);
+        int32_t before_c = gb_len(&g_app.tabs[0].buf);
+        cbs->on_key('/', DIT_MOD_CTRL);
+        if (gb_len(&g_app.tabs[0].buf) == before_c) return 20;
+        cbs->on_key('z', DIT_MOD_CTRL);
+    }
 
     /* Test clicking tab 2 (buffer.dt) and verify active_tab == 1 */
     if (cbs->on_mouse_down) cbs->on_mouse_down(400, 40, 1);
