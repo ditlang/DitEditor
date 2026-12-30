@@ -1,6 +1,6 @@
 ;; DitEditor / examples/desktop_v2.dt
-;; Standalone 100% pure-Dit 960x560 VS Code Dark+ + Kanban desktop window (PPM P6)
+;; Standalone 100% pure-Dit 960x560 reactive VS Code Dark+ + Kanban window (PPM P6)
 u src/font_v2.dt
 u src/desktop_v2.dt
 
-f0 >v@i S P"P6\n960 560\n255\n" S L0 #0 S W < 0 #560 S L1 #0 S W < 1 #960 S c20 c45 1 0 L1 + 1 #1 L0 + 0 #1 P""
+f0 >v@i S P"P6\n960 560\n255\n" S L0 #0 S W < 0 #560 S L1 #0 S W < 1 #960 S c20 c45 1 0 #0 #2 L1 + 1 #1 L0 + 0 #1 P""

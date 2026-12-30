@@ -13,8 +13,8 @@
 #include <string.h>
 #include "../../DitDesktop/include/dit_desktop_common.h"
 
-/* Pure-Dit pixel rasterizer exported by src/desktop_v2.dt (f20..f45) */
-extern int32_t dit_f45(int32_t x, int32_t y);
+/* Pure-Dit reactive pixel rasterizer exported by src/desktop_v2.dt (f20..f49) */
+extern int32_t dit_f45(int32_t x, int32_t y, int32_t active_tab, int32_t active_panel);
 
 #define DIT_WIN_W 960
 #define DIT_WIN_H 560
@@ -38,7 +38,7 @@ static void render_pure_dit_frame(int32_t w, int32_t h) {
     for (int32_t y = 0; y < rh; y++) {
         uint8_t *row = g_app.fb + (size_t)y * DIT_WIN_W * 3;
         for (int32_t x = 0; x < rw; x++) {
-            int32_t rgb = dit_f45(x, y);
+            int32_t rgb = dit_f45(x, y, g_app.active_tab, g_app.active_panel);
             row[x * 3 + 0] = (uint8_t)((rgb >> 16) & 0xFF);
             row[x * 3 + 1] = (uint8_t)((rgb >> 8) & 0xFF);
             row[x * 3 + 2] = (uint8_t)(rgb & 0xFF);
@@ -130,9 +130,22 @@ int dd_platform_run_app(const char *title, int32_t width, int32_t height, const 
     (void)title;
     if (!cbs || !cbs->on_draw) return 1;
     cbs->on_draw(&g_blit_called, width, height);
-    if (cbs->on_mouse_down) cbs->on_mouse_down(400, 410, 1);
-    if (cbs->on_key) cbs->on_key('3', 0);
-    return (g_blit_called == 1) ? 0 : 1;
+    if (g_blit_called != 1) return 1;
+    uint8_t r0 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 0];
+    uint8_t g0 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 1];
+    uint8_t b0 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 2];
+    /* Switch to MERGE panel (4) and re-render; pixel (260,475) must change */
+    if (cbs->on_key) cbs->on_key('4', 0);
+    g_blit_called = 0;
+    cbs->on_draw(&g_blit_called, width, height);
+    if (g_blit_called != 1) return 1;
+    uint8_t r1 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 0];
+    uint8_t g1 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 1];
+    uint8_t b1 = g_app.fb[(475 * DIT_WIN_W + 260) * 3 + 2];
+    if (r0 == r1 && g0 == g1 && b0 == b1) return 2;
+    /* Also verify tab click switches active_tab cleanly */
+    if (cbs->on_mouse_down) cbs->on_mouse_down(400, 40, 1);
+    return (g_app.active_tab == 1) ? 0 : 3;
 }
 void dd_platform_request_redraw(void) {}
 int dd_blit_rgb24(void *ctx, const uint8_t *rgb24, int32_t width, int32_t height) {
