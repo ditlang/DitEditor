@@ -1,0 +1,17 @@
+;; DitEditor / src/checkpoint.dt
+;; Pure-Dit checkpoint ring metadata (zero I/O effects, <=4 args)
+;; Layout at ck ptr:
+;;   [0] = cap
+;;   [1] = count
+;;   [2] = head
+;;   [3..3+cap-1] = snapshot byte length
+;; Function IDs: f207..f209
+
+;; f207: ckpt_new(cap) -> allocates checkpoint ring
+f207 i>i S L1 H + 0 #3 S [ 1 0 S [ + 1 #1 #0 S [ + 1 #2 #0 1
+
+;; f208: ckpt_push(ck, len) -> pushes snapshot len into ring, returns new count
+f208 ii>i S L2 ] 0 S L3 ] + 0 #2 S [ + + 0 #3 3 1 S L4 + 3 #1 S [ + 0 #2 ~ < 4 2 4 #0 S L5 ] + 0 #1 ~ < 5 2 S [ + 0 #1 + 5 #1 + 5 #1 5
+
+;; f209: ckpt_get_len(ck, idx) -> returns snapshot len at idx or -1 if OOB
+f209 ii>i S L2 ] + 0 #1 ~ < 1 #0 #-1 ~ < 1 2 ] + + 0 #3 1 #-1

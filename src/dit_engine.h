@@ -214,6 +214,35 @@ int32_t dit_f244(int32_t p, int32_t sr, int32_t hc);
 int32_t dit_f245(int32_t p, int32_t locale);
 int32_t dit_f246(int32_t p, int32_t max_items);
 
+/* Test Runner Aggregator (src/test_runner.dt: f197..f199) */
+int32_t dit_f197(void);
+int32_t dit_f198(int32_t tr, int32_t ok);
+int32_t dit_f199(int32_t tr);
+
+/* Multi-File AI Composer Plan (src/composer.dt: f203..f206) */
+int32_t dit_f203(int32_t cap);
+int32_t dit_f204(int32_t cp);
+int32_t dit_f205(int32_t cp, int32_t idx, int32_t status);
+int32_t dit_f206(int32_t cp);
+
+/* Checkpoint Ring Metadata (src/checkpoint.dt: f207..f209) */
+int32_t dit_f207(int32_t cap);
+int32_t dit_f208(int32_t ck, int32_t len);
+int32_t dit_f209(int32_t ck, int32_t idx);
+
+/* Line Coverage Tracker (src/coverage.dt: f247..f250) */
+int32_t dit_f247(int32_t max_lines);
+int32_t dit_f248(int32_t cov, int32_t line, int32_t hit);
+int32_t dit_f249(int32_t cov);
+int32_t dit_f250(int32_t cov);
+
+/* CPU Profiler & Memory Tracker (src/profiler.dt: f251..f255) */
+int32_t dit_f251(int32_t cap);
+int32_t dit_f252(int32_t pf, int32_t ms, int32_t alloc);
+int32_t dit_f253(int32_t pf);
+int32_t dit_f254(int32_t pf);
+int32_t dit_f255(int32_t ms, int32_t max_ms);
+
 #ifdef __cplusplus
 }
 #endif

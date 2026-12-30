@@ -1,0 +1,16 @@
+;; DitEditor / src/test_runner.dt
+;; Pure-Dit test runner pass/fail aggregator (zero I/O effects, <=4 args)
+;; Layout at tr ptr:
+;;   [0] = total
+;;   [1] = passed
+;;   [2] = failed
+;; Function IDs: f197..f199
+
+;; f197: tr_new() -> allocates test runner summary
+f197 >i S L0 H#3 S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #2 #0 0
+
+;; f198: tr_record(tr, ok) -> records pass (ok!=0) or fail (ok==0), returns failed count
+f198 ii>i S [ 0 + ] 0 #1 S ~ = 1 #0 [ + 0 #2 + ] + 0 #2 #1 [ + 0 #1 + ] + 0 #1 #1 ] + 0 #2
+
+;; f199: tr_failed(tr) -> returns failed count
+f199 i>i ] + 0 #2

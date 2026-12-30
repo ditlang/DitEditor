@@ -32,3 +32,8 @@ u src/dap.dt
 u src/pty.dt
 u src/collab.dt
 u src/a11y.dt
+u src/test_runner.dt
+u src/composer.dt
+u src/checkpoint.dt
+u src/coverage.dt
+u src/profiler.dt

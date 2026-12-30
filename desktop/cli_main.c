@@ -203,6 +203,34 @@ static void run_engine_self_test(void) {
     if (dit_mcp_tools_call_req(2, "echo", "{\"text\":\"hi\"}", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
     if (dit_mcp_dispatch_builtin("version", NULL, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
 
+    /* Pure-Dit test_runner (f197..f199), composer (f203..f206), checkpoint (f207..f209) */
+    int32_t dtr = dit_f197();
+    if (dit_f198(dtr, 1) != 0) ok = 0;
+    if (dit_f198(dtr, 0) != 1) ok = 0;
+    if (dit_f199(dtr) != 1) ok = 0;
+
+    int32_t dcp = dit_f203(4);
+    int32_t ds0 = dit_f204(dcp);
+    int32_t ds1 = dit_f204(dcp);
+    if (ds0 != 0 || ds1 != 1 || dit_f206(dcp) != 2) ok = 0;
+    if (dit_f205(dcp, ds0, 2) != 2 || dit_f205(dcp, ds1, 3) != 3) ok = 0;
+    if (dit_f205(dcp, 99, 1) != -1) ok = 0;
+
+    int32_t dck = dit_f207(3);
+    if (dit_f208(dck, 128) != 1 || dit_f208(dck, 256) != 2) ok = 0;
+    if (dit_f209(dck, 0) != 128 || dit_f209(dck, 1) != 256 || dit_f209(dck, 5) != -1) ok = 0;
+
+    /* Pure-Dit coverage (f247..f250) and profiler (f251..f255) */
+    int32_t dcov = dit_f247(8);
+    if (dit_f248(dcov, 1, 1) != 2 || dit_f248(dcov, 2, 0) != 1) ok = 0;
+    if (dit_f248(dcov, 99, 1) != -1) ok = 0;
+    if (dit_f250(dcov) != 1 || dit_f249(dcov) != 50) ok = 0;
+
+    int32_t dpf = dit_f251(4);
+    if (dit_f252(dpf, 12, 2048) != 0 || dit_f252(dpf, 8, 1024) != 1) ok = 0;
+    if (dit_f254(dpf) != 20 || dit_f253(dpf) != 3072) ok = 0;
+    if (dit_f255(0, 20) != 0 || dit_f255(10, 20) != 10 || dit_f255(50, 20) != 20) ok = 0;
+
     printf("DitEditor cross-platform engine self-test: %s\n", ok ? "PASS" : "FAIL");
 }
 

@@ -40,6 +40,11 @@ DitEditor is a modular, deterministic code editor written purely in [Dit](https:
 | `src/pty.dt` | `f235..f238` | PTY shell integration (exit code, alt screen, tabs) |
 | `src/collab.dt` | `f239..f242` | Live-share collaboration session & revision tracker |
 | `src/a11y.dt` | `f243..f246` | Accessibility flags, i18n locale (`en`/`id`/`ja`), focus cycling |
+| `src/test_runner.dt` | `f197..f199` | Test runner pass/fail aggregator |
+| `src/composer.dt` | `f203..f206` | Multi-file AI Composer plan state |
+| `src/checkpoint.dt` | `f207..f209` | Checkpoint ring snapshot metadata |
+| `src/coverage.dt` | `f247..f250` | Line coverage tracker & percentage |
+| `src/profiler.dt` | `f251..f255` | CPU flamegraph & memory allocation tracker |
 
 ## Effects Policy
 
