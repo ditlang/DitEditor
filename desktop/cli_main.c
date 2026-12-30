@@ -10,6 +10,9 @@
 #include "pty_shell.h"
 #include "platform_tui.h"
 #include "tui_main.h"
+#include "dit_refactor.h"
+#include "dit_tools.h"
+#include "dit_git_prof.h"
 
 static void run_engine_self_test(void) {
     int ok = 1;
@@ -141,6 +144,34 @@ static void run_engine_self_test(void) {
         char status[256];
         if (dit_tui_render_status("SPEC.md", tbuf, tsess, status, (int)sizeof(status)) <= 0) ok = 0;
     }
+
+    /* JetBrains suite: Refactor/SSR/Auto-Import/Postfix (dit_refactor) */
+    char dit_out[512];
+    int32_t dead_lines[4];
+    if (dit_dead_code_scan("return 1;\nint x = 2;\n}\n", dead_lines, 4) != 1 || dead_lines[0] != 2) ok = 0;
+    if (dit_ssr_replace("foo(a+1)", "foo($X$)", "bar($X$, 0)", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    if (dit_find_missing_import("printf(\"hi\");", dit_out, (int32_t)sizeof(dit_out)) != 1) ok = 0;
+    if (dit_postfix_expand("val.ret", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+
+    /* SQL/HTTP/Coverage (dit_tools) */
+    if (dit_sql_schema_diff("id\nname\n", "id\nname\nemail\n", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    DitHttpReq req;
+    if (dit_http_parse("GET {{HOST}}/ping\n", "HOST=http://localhost:8080\n", &req) != 0) ok = 0;
+    if (dit_http_format_curl(&req, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    uint8_t cov[4] = {0};
+    dit_cov_record(cov, 4, 1, 1);
+    dit_cov_record(cov, 4, 2, 0);
+    if (dit_cov_percent(cov, 2) != 50) ok = 0;
+
+    /* Advanced Git & Profiler (dit_git_prof) */
+    if (dit_git_shelve_count("stash@{0}: wip\nstash@{1}: fix\n") != 2) ok = 0;
+    if (dit_git_3way_merge("a\nb\n", "a\nc\n", "a\nb\n", dit_out, (int32_t)sizeof(dit_out)) != 0) ok = 0;
+    if (dit_git_cherry_pick_cmd("abcdef1", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    DitProfFrame frames[4];
+    int32_t fcnt = 0;
+    dit_prof_record(frames, &fcnt, 4, "render", 12, 2048);
+    if (dit_prof_total_alloc(frames, fcnt) != 2048) ok = 0;
+    if (dit_prof_render_flame(frames, fcnt, 20, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
 
     printf("DitEditor cross-platform engine self-test: %s\n", ok ? "PASS" : "FAIL");
 }
