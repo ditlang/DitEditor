@@ -13,6 +13,8 @@
 #include "dit_refactor.h"
 #include "dit_tools.h"
 #include "dit_git_prof.h"
+#include "dit_ai_edit.h"
+#include "dit_ai_agent.h"
 
 static void run_engine_self_test(void) {
     int ok = 1;
@@ -172,6 +174,34 @@ static void run_engine_self_test(void) {
     dit_prof_record(frames, &fcnt, 4, "render", 12, 2048);
     if (dit_prof_total_alloc(frames, fcnt) != 2048) ok = 0;
     if (dit_prof_render_flame(frames, fcnt, 20, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+
+    /* AI-native editor suite: Next-Edit, Inline Diff, Checkpoints, Mentions, Auto-Fix (dit_ai_edit) */
+    int32_t tline = 0;
+    if (dit_ai_predict_next_edit("int main() {\n// TODO: impl\n}\n", 1, &tline, dit_out, (int32_t)sizeof(dit_out)) != 1 || tline != 2) ok = 0;
+    if (dit_ai_inline_diff("a\nb\n", "a\nc\n", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    if (dit_ai_apply_hunk("old", "new", 1, dit_out, (int32_t)sizeof(dit_out)) != 3 || strcmp(dit_out, "new") != 0) ok = 0;
+    DitCheckpointRing ckpt;
+    dit_ckpt_init(&ckpt);
+    if (dit_ckpt_save(&ckpt, "turn1", "hello") != 1) ok = 0;
+    if (dit_ckpt_restore(&ckpt, 0, dit_out, (int32_t)sizeof(dit_out)) != 5 || strcmp(dit_out, "hello") != 0) ok = 0;
+    if ((dit_ai_parse_mentions("check @file and @codebase") & (DIT_MENTION_FILE | DIT_MENTION_CODEBASE)) != (DIT_MENTION_FILE | DIT_MENTION_CODEBASE)) ok = 0;
+    if (dit_ai_terminal_autofix_prompt("ok\nerror: missing ;\n", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+
+    /* RAG, Multi-file Composer & MCP (dit_ai_agent) */
+    DitRagIndex rag;
+    dit_rag_init(&rag);
+    dit_rag_add_doc(&rag, "src/buffer.dt", "gap buffer insert delete");
+    dit_rag_add_doc(&rag, "src/ai.dt", "ghost text suggest accept");
+    int32_t hits[2];
+    if (dit_rag_query(&rag, "buffer", hits, 2) < 1 || hits[0] != 0) ok = 0;
+    DitComposerPlan plan;
+    dit_composer_init(&plan);
+    int32_t s0 = dit_composer_add_step(&plan, "src/buffer.dt", "optimize gap");
+    dit_composer_mark_step(&plan, s0, 2);
+    if (dit_composer_summary(&plan, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    if (dit_mcp_tools_list_req(1, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    if (dit_mcp_tools_call_req(2, "echo", "{\"text\":\"hi\"}", dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
+    if (dit_mcp_dispatch_builtin("version", NULL, dit_out, (int32_t)sizeof(dit_out)) <= 0) ok = 0;
 
     printf("DitEditor cross-platform engine self-test: %s\n", ok ? "PASS" : "FAIL");
 }

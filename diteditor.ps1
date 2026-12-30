@@ -49,7 +49,7 @@ switch ($Cmd) {
     }
     "cli" {
         & $MyInvocation.MyCommand.Path engine
-        clang -O2 "desktop/cli_main.c" "desktop/lsp_client.c" "desktop/pty_shell.c" "desktop/platform_tui.c" "desktop/tui_main.c" "desktop/dit_refactor.c" "desktop/dit_tools.c" "desktop/dit_git_prof.c" "build/dit_engine.obj" -o "build/diteditor-cli.exe"
+        clang -O2 "desktop/cli_main.c" "desktop/lsp_client.c" "desktop/pty_shell.c" "desktop/platform_tui.c" "desktop/tui_main.c" "desktop/dit_refactor.c" "desktop/dit_tools.c" "desktop/dit_git_prof.c" "desktop/dit_ai_edit.c" "desktop/dit_ai_agent.c" "build/dit_engine.obj" -o "build/diteditor-cli.exe"
         & ".\build\diteditor-cli.exe"
     }
     "test" {
