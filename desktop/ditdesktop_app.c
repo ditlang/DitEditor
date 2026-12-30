@@ -124,6 +124,7 @@ typedef struct {
     int32_t win_h;
     int32_t fb_w;
     int32_t fb_h;
+    int32_t explorer_collapsed;
     char status_msg[64];
     EditorTab tabs[DIT_MAX_TABS];
     KanbanCard cards[DIT_MAX_CARDS];
@@ -571,20 +572,23 @@ static void render_frame(int32_t req_w, int32_t req_h) {
     dit_fb_fill_rect(fb, w, h, act_w, title_h, side_w, status_y - title_h, COL_SIDEBAR);
     dit_fb_fill_rect(fb, w, h, main_x - 1, title_h, 1, status_y - title_h, COL_BORDER);
     dit_fb_draw_text(fb, w, h, act_w + 14, title_h + 10, "EXPLORER", COL_TEXT_MUTED);
-    dit_fb_draw_text(fb, w, h, act_w + 12, title_h + 30, "v DIT-EDITOR", COL_TEXT);
+    dit_fb_draw_text(fb, w, h, act_w + 12, title_h + 30,
+                     g_app.explorer_collapsed ? "> DIT-EDITOR" : "v DIT-EDITOR", COL_TEXT);
 
-    for (int32_t i = 0; i < SIDEBAR_FILE_COUNT; i++) {
-        int32_t ry = title_h + 52 + i * 24;
-        if (ry + 20 > status_y) break;
-        int32_t is_sel = (strcmp(k_sidebar_files[i], tab->path) == 0);
-        if (is_sel) {
-            dit_fb_fill_rect(fb, w, h, act_w, ry, side_w - 1, 22, COL_SIDEBAR_ACT);
+    if (!g_app.explorer_collapsed) {
+        for (int32_t i = 0; i < SIDEBAR_FILE_COUNT; i++) {
+            int32_t ry = title_h + 52 + i * 24;
+            if (ry + 20 > status_y) break;
+            int32_t is_sel = (strcmp(k_sidebar_files[i], tab->path) == 0);
+            if (is_sel) {
+                dit_fb_fill_rect(fb, w, h, act_w, ry, side_w - 1, 22, COL_SIDEBAR_ACT);
+            }
+            int32_t badge_col = dd_file_badge_hex(k_sidebar_files[i]);
+            dit_fb_fill_rect(fb, w, h, act_w + 14, ry + 7, 8, 8, badge_col);
+            dit_fb_draw_text_max(fb, w, h, act_w + 28, ry + 5,
+                                 k_sidebar_files[i], 19,
+                                 is_sel ? COL_TEXT_BRIGHT : COL_TEXT);
         }
-        int32_t badge_col = dd_file_badge_hex(k_sidebar_files[i]);
-        dit_fb_fill_rect(fb, w, h, act_w + 14, ry + 7, 8, 8, badge_col);
-        dit_fb_draw_text_max(fb, w, h, act_w + 28, ry + 5,
-                             k_sidebar_files[i], 18,
-                             is_sel ? COL_TEXT_BRIGHT : COL_TEXT);
     }
 
     /* 4. Tab bar */
@@ -906,13 +910,30 @@ static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
         if (idx >= 0 && idx < 5) g_app.active_act = idx;
     }
 
-    /* Explorer sidebar file clicks */
-    if (x >= 44 && x < 224 && y >= 80 && y < status_y) {
+    /* Explorer sidebar folder toggle & file clicks */
+    if (x >= 44 && x < 224 && y >= 54 && y < 80) {
+        g_app.explorer_collapsed = !g_app.explorer_collapsed;
+        dd_platform_request_redraw();
+        return;
+    }
+    if (!g_app.explorer_collapsed && x >= 44 && x < 224 && y >= 80 && y < status_y) {
         int32_t idx = (y - 80) / 24;
         if (idx >= 0 && idx < SIDEBAR_FILE_COUNT) {
-            if (strcmp(k_sidebar_files[idx], "examples/demo.dt") == 0) g_app.active_tab = 0;
-            else if (strcmp(k_sidebar_files[idx], "src/buffer.dt") == 0) g_app.active_tab = 1;
-            else if (strcmp(k_sidebar_files[idx], "src/ai.dt") == 0) g_app.active_tab = 2;
+            const char *fpath = k_sidebar_files[idx];
+            int32_t matched = -1;
+            for (int32_t ti = 0; ti < DIT_MAX_TABS; ti++) {
+                if (strcmp(g_app.tabs[ti].path, fpath) == 0) {
+                    matched = ti;
+                    break;
+                }
+            }
+            if (matched >= 0) {
+                g_app.active_tab = matched;
+            } else {
+                const char *slash = strrchr(fpath, '/');
+                const char *label = slash ? slash + 1 : fpath;
+                tab_load(&g_app.tabs[g_app.active_tab], fpath, label, ";; File not found\n");
+            }
         }
     }
 

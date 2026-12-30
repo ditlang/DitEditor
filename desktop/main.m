@@ -2614,7 +2614,8 @@ static const CGFloat kLineH     = 21.0;
             CGFloat fileListMaxY = MAX(180, (H - kStatusH) * 0.54);
             for (NSString *rel in self.explorerFiles) {
                 if (fy > fileListMaxY - 22) break;
-                BOOL act = tab.path && [tab.path hasSuffix:rel];
+                NSString *fullPath = [self.workspaceDir stringByAppendingPathComponent:rel];
+                BOOL act = tab.path && [tab.path isEqualToString:fullPath];
                 NSRect rowR = NSMakeRect(kActivityW + 6, fy, kSidebarW - 13, 22);
                 BOOL hov = NSPointInRect(self.hoverPoint, rowR);
                 if (act) drawRoundedBox(rowR, 5, activeLineBg, nil);
