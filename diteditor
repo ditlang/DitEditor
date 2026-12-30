@@ -138,7 +138,7 @@ EOF
     expand_dit "src/desktop_v2.dt" "build/desktop_v2.lib.dt"
     "$DITC_BIN" < "build/desktop_v2.lib.dt" > "build/desktop_v2.lib.ll"
     clang -O2 -Wno-override-module -c -x ir "build/desktop_v2.lib.ll" -o "build/desktop_v2.o"
-    clang -O2 -std=c99 -Wall -Wextra -DDIT_DD_HEADLESS_TEST desktop/ditdesktop_app.c desktop/font8x12.c desktop/runtime_bridge.c desktop/workspace_ext.c build/desktop_v2.o -o build/diteditor-dd-check
+    clang -O2 -std=c99 -Wall -Wextra -DDIT_DD_HEADLESS_TEST desktop/ditdesktop_app.c desktop/font8x12.c desktop/runtime_bridge.c desktop/workspace_ext.c desktop/dit_ai_edit.c desktop/dit_ai_agent.c build/desktop_v2.o -o build/diteditor-dd-check
     ./build/diteditor-dd-check && echo "ok: DitDesktop + real-text live editor + runtime/workspace helpers verified"
     ls -lh build/desktop_v2.o build/diteditor-dd-check
     ;;
@@ -149,7 +149,7 @@ EOF
     "$DITC_BIN" < "build/desktop_v2.lib.dt" > "build/desktop_v2.lib.ll"
     clang -O2 -Wno-override-module -c -x ir "build/desktop_v2.lib.ll" -o "build/desktop_v2.o"
     if [ "$(uname -s)" = "Linux" ]; then
-      clang -O2 -std=c99 desktop/ditdesktop_app.c desktop/font8x12.c desktop/runtime_bridge.c desktop/workspace_ext.c "$ROOT/../DitDesktop/src/linux/dit_desktop_linux.c" build/desktop_v2.o $(pkg-config --cflags --libs gtk4) -o build/diteditor-dd
+      clang -O2 -std=c99 desktop/ditdesktop_app.c desktop/font8x12.c desktop/runtime_bridge.c desktop/workspace_ext.c desktop/dit_ai_edit.c desktop/dit_ai_agent.c "$ROOT/../DitDesktop/src/linux/dit_desktop_linux.c" build/desktop_v2.o $(pkg-config --cflags --libs gtk4) -o build/diteditor-dd
       ./build/diteditor-dd
     else
       echo "error: dd-app currently supports Linux GTK4 (use ./diteditor app on macOS or dd-check headless)" >&2

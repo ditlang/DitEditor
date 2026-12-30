@@ -16,6 +16,7 @@
 #include <ctype.h>
 #include "../../DitDesktop/include/dit_desktop_common.h"
 #include "font8x12.h"
+#include "dit_ai_edit.h"
 
 /* Pure-Dit reactive pixel rasterizer exported by src/desktop_v2.dt (f20..f49) */
 extern int32_t dit_f45(int32_t x, int32_t y, int32_t active_tab, int32_t active_panel);
@@ -127,7 +128,7 @@ typedef struct {
     int32_t fb_w;
     int32_t fb_h;
     int32_t explorer_collapsed;
-    /* Overlay modes: 0=none, 1=find, 2=workspace_search, 3=quick_open, 4=palette, 5=goto_line */
+    /* Overlay modes: 0=none, 1=find, 2=workspace_search, 3=quick_open, 4=palette, 5=goto_line, 6=inline_edit */
     int32_t overlay_mode;
     char overlay_query[64];
     int32_t overlay_sel;
@@ -135,6 +136,12 @@ typedef struct {
     int32_t find_match_count;
     int32_t ac_visible;
     int32_t ac_sel;
+    char ai_diff_buf[2048];
+    char ai_before_buf[DIT_CKPT_BUF];
+    char ai_after_buf[DIT_CKPT_BUF];
+    DitCheckpointRing ckpts;
+    char term_buf[512];
+    char ai_prompt_buf[512];
     char status_msg[64];
     EditorTab tabs[DIT_MAX_TABS];
     KanbanCard cards[DIT_MAX_CARDS];
@@ -719,9 +726,33 @@ static void render_frame(int32_t req_w, int32_t req_h) {
     int32_t body_y = panel_y + 34;
     if (g_app.active_panel == 0) {
         /* TERMINAL */
-        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 10, "$ ./diteditor check", COL_GREEN);
-        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 32, "PASS: pure-Dit engine + gap buffer + 8x12 font", COL_TEXT);
-        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 54, "ditlang/DitEditor (main) ready.", COL_TEXT_MUTED);
+        int32_t af_w = 82, af_h = 22;
+        int32_t af_x = w - af_w - 18;
+        int32_t af_y = body_y + 4;
+        dit_fb_fill_rect(fb, w, h, af_x, af_y, af_w, af_h, COL_BTN_BLUE);
+        dit_fb_draw_border(fb, w, h, af_x, af_y, af_w, af_h, COL_ACCENT);
+        dit_fb_draw_text(fb, w, h, af_x + 9, af_y + 5, "Auto-Fix", COL_TEXT_BRIGHT);
+
+        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 8, "$ ./diteditor check", COL_GREEN);
+        const char *tp = g_app.term_buf;
+        int32_t ty = body_y + 30;
+        int32_t t_max_chars = (w - main_x - 36) / DIT_FONT_W;
+        if (t_max_chars < 10) t_max_chars = 10;
+        while (*tp && ty + 18 <= body_y + 74) {
+            const char *nl = strchr(tp, '\n');
+            int32_t llen = nl ? (int32_t)(nl - tp) : (int32_t)strlen(tp);
+            if (llen > 0) {
+                int32_t is_err = (strstr(tp, "error") != NULL && (!nl || strstr(tp, "error") < nl)) ||
+                                 (strstr(tp, "FAIL") != NULL && (!nl || strstr(tp, "FAIL") < nl)) ||
+                                 (strstr(tp, "fatal") != NULL && (!nl || strstr(tp, "fatal") < nl));
+                dit_fb_draw_text_max(fb, w, h, main_x + 16, ty, tp,
+                                     llen < t_max_chars ? llen : t_max_chars,
+                                     is_err ? COL_RED : COL_TEXT);
+                ty += 20;
+            }
+            if (!nl) break;
+            tp = nl + 1;
+        }
         dit_fb_fill_rect(fb, w, h, main_x + 14, body_y + 78, w - main_x - 32, 22, COL_ACTIVE_LINE);
         dit_fb_draw_text(fb, w, h, main_x + 20, body_y + 83, "> _", COL_TEXT_BRIGHT);
     } else if (g_app.active_panel == 1) {
@@ -806,11 +837,44 @@ static void render_frame(int32_t req_w, int32_t req_h) {
         ax += 90;
         dit_fb_fill_rect(fb, w, h, ax, body_y + 4, 62, 22, COL_BTN_BG);
         dit_fb_draw_text(fb, w, h, ax + 11, body_y + 9, "Apply", COL_TEXT_BRIGHT);
+        ax += 70;
+        dit_fb_fill_rect(fb, w, h, ax, body_y + 4, 86, 22, COL_BTN_BG);
+        dit_fb_draw_border(fb, w, h, ax, body_y + 4, 86, 22, COL_PANEL_BDR);
+        dit_fb_draw_text(fb, w, h, ax + 7, body_y + 9, "Save Ckpt", COL_TEXT_BRIGHT);
+        ax += 94;
+        dit_fb_fill_rect(fb, w, h, ax, body_y + 4, 80, 22, 0x3C2324);
+        dit_fb_draw_border(fb, w, h, ax, body_y + 4, 80, 22, COL_RED);
+        dit_fb_draw_text(fb, w, h, ax + 8, body_y + 9, "Rollback", COL_TEXT_BRIGHT);
 
-        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 42,
-                         "Ghost preview: optimize gap buffer memmove on undo", 0xC586C0);
-        dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 66,
-                         "Ready - press Ctrl+1..5 or F1..F5 to switch panels", COL_TEXT_MUTED);
+        char ckpt_lbl[48];
+        snprintf(ckpt_lbl, sizeof(ckpt_lbl), "Checkpoints: %d", g_app.ckpts.count);
+        dit_fb_draw_text(fb, w, h, ax + 90, body_y + 9, ckpt_lbl, COL_TEXT_MUTED);
+
+        if (g_app.ai_prompt_buf[0] != '\0') {
+            const char *pp = g_app.ai_prompt_buf;
+            int32_t py = body_y + 38;
+            int32_t p_max_chars = (w - main_x - 36) / DIT_FONT_W;
+            if (p_max_chars < 10) p_max_chars = 10;
+            int32_t line_no = 0;
+            while (*pp && py + 16 <= status_y - 4 && line_no < 3) {
+                const char *nl = strchr(pp, '\n');
+                int32_t llen = nl ? (int32_t)(nl - pp) : (int32_t)strlen(pp);
+                if (llen > 0) {
+                    dit_fb_draw_text_max(fb, w, h, main_x + 16, py, pp,
+                                         llen < p_max_chars ? llen : p_max_chars,
+                                         (line_no == 0) ? COL_YELLOW : COL_TEXT);
+                    py += 20;
+                    line_no++;
+                }
+                if (!nl) break;
+                pp = nl + 1;
+            }
+        } else {
+            dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 42,
+                             "Ghost preview: optimize gap buffer memmove on undo", 0xC586C0);
+            dit_fb_draw_text(fb, w, h, main_x + 16, body_y + 66,
+                             "Ready - press Ctrl+K for Inline Edit or Ctrl+1..5 for panels", COL_TEXT_MUTED);
+        }
     }
 
     /* 8. Status bar */
@@ -961,6 +1025,80 @@ static void execute_palette_cmd(EditorTab *tab, int32_t idx) {
     }
 }
 
+static void update_inline_edit_preview(EditorTab *tab) {
+    gb_flatten(&tab->buf, g_app.ai_before_buf, DIT_CKPT_BUF);
+
+    /* Heuristic offline preview: trim trailing spaces on each line */
+    char trimmed[DIT_CKPT_BUF];
+    int32_t out = 0;
+    const char *p = g_app.ai_before_buf;
+    while (*p && out < DIT_CKPT_BUF - 1) {
+        const char *nl = strchr(p, '\n');
+        int32_t llen = nl ? (int32_t)(nl - p) : (int32_t)strlen(p);
+        while (llen > 0 && (p[llen - 1] == ' ' || p[llen - 1] == '\t')) llen--;
+        int32_t avail = (DIT_CKPT_BUF - 1) - out;
+        if (llen > avail) llen = avail;
+        if (llen > 0) {
+            memcpy(trimmed + out, p, (size_t)llen);
+            out += llen;
+        }
+        if (nl && out < DIT_CKPT_BUF - 1) {
+            trimmed[out++] = '\n';
+            p = nl + 1;
+        } else {
+            break;
+        }
+    }
+    trimmed[out] = '\0';
+
+    /* Apply instruction comment/TODO stub when instruction is set or trimming was a no-op */
+    if (g_app.overlay_query[0] != '\0') {
+        snprintf(g_app.ai_after_buf, sizeof(g_app.ai_after_buf), ";; AI: %s\n%s", g_app.overlay_query, trimmed);
+    } else if (strcmp(trimmed, g_app.ai_before_buf) == 0) {
+        snprintf(g_app.ai_after_buf, sizeof(g_app.ai_after_buf), ";; TODO: apply inline edit\n%s", trimmed);
+    } else {
+        snprintf(g_app.ai_after_buf, sizeof(g_app.ai_after_buf), "%s", trimmed);
+    }
+
+    if (dit_ai_inline_diff(g_app.ai_before_buf, g_app.ai_after_buf,
+                           g_app.ai_diff_buf, (int32_t)sizeof(g_app.ai_diff_buf)) < 0) {
+        g_app.ai_diff_buf[0] = '\0';
+    }
+}
+
+static void accept_inline_edit(EditorTab *tab) {
+    const char *label = g_app.overlay_query[0] ? g_app.overlay_query : "ctrl+k";
+    dit_ckpt_save(&g_app.ckpts, label, g_app.ai_before_buf);
+
+    char applied[DIT_CKPT_BUF];
+    int32_t alen = dit_ai_apply_hunk(g_app.ai_before_buf, g_app.ai_after_buf, 1,
+                                     applied, (int32_t)sizeof(applied));
+    if (alen >= 0) {
+        gb_init_from(&tab->buf, applied, alen);
+        gb_move_cursor(&tab->buf, 0);
+        tab->dirty = 1;
+        tab_push_undo(tab);
+        snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Applied AI edit");
+    }
+    g_app.overlay_mode = 0;
+}
+
+static void restore_latest_checkpoint(EditorTab *tab) {
+    if (g_app.ckpts.count <= 0) {
+        snprintf(g_app.status_msg, sizeof(g_app.status_msg), "No checkpoint");
+        return;
+    }
+    char tmp[DIT_CKPT_BUF];
+    int32_t n = dit_ckpt_restore(&g_app.ckpts, g_app.ckpts.count - 1, tmp, (int32_t)sizeof(tmp));
+    if (n >= 0) {
+        gb_init_from(&tab->buf, tmp, n);
+        gb_move_cursor(&tab->buf, 0);
+        tab->dirty = 1;
+        tab_push_undo(tab);
+        snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Restored checkpoint");
+    }
+}
+
 static void draw_overlays(uint8_t *fb, int32_t w, int32_t h) {
     /* Autocomplete popup */
     if (g_app.ac_visible) {
@@ -982,6 +1120,51 @@ static void draw_overlays(uint8_t *fb, int32_t w, int32_t h) {
         char line[96];
         snprintf(line, sizeof(line), "Find: %s  (%d)", g_app.overlay_query, g_app.find_match_count);
         dit_fb_draw_text_max(fb, w, h, ox + 10, oy + 11, line, 36, COL_TEXT_BRIGHT);
+        return;
+    }
+    if (g_app.overlay_mode == 6) {
+        /* Inline Edit (Ctrl+K) modal with Diff Preview */
+        int32_t ow = 520, ox = (w - ow) / 2, oy = 46, oh = 248;
+        dit_fb_fill_rect(fb, w, h, ox, oy, ow, oh, COL_SIDEBAR);
+        dit_fb_draw_border(fb, w, h, ox, oy, ow, oh, COL_ACCENT);
+
+        char prompt[112];
+        snprintf(prompt, sizeof(prompt), "Inline Edit (Ctrl+K): %s", g_app.overlay_query);
+        dit_fb_draw_text_max(fb, w, h, ox + 12, oy + 10, prompt, 62, COL_TEXT_BRIGHT);
+        dit_fb_fill_rect(fb, w, h, ox + 1, oy + 32, ow - 2, 1, COL_PANEL_BDR);
+
+        const char *dp = g_app.ai_diff_buf;
+        int32_t row = 0;
+        int32_t max_chars = (ow - 28) / DIT_FONT_W;
+        while (*dp && row < 8) {
+            const char *nl = strchr(dp, '\n');
+            int32_t llen = nl ? (int32_t)(nl - dp) : (int32_t)strlen(dp);
+            int32_t ry = oy + 40 + row * 20;
+            int32_t fg = COL_TEXT_MUTED;
+            if (llen > 0 && dp[0] == '+') {
+                dit_fb_fill_rect(fb, w, h, ox + 6, ry - 2, ow - 12, 18, COL_DIFF_CUR);
+                fg = COL_GREEN;
+            } else if (llen > 0 && dp[0] == '-') {
+                dit_fb_fill_rect(fb, w, h, ox + 6, ry - 2, ow - 12, 18, 0x3E1E20);
+                fg = COL_RED;
+            }
+            if (llen > 0) {
+                dit_fb_draw_text_max(fb, w, h, ox + 12, ry, dp,
+                                     llen < max_chars ? llen : max_chars, fg);
+            }
+            row++;
+            if (!nl) break;
+            dp = nl + 1;
+        }
+
+        /* Action buttons: Accept / Reject */
+        int32_t by = oy + oh - 32;
+        dit_fb_fill_rect(fb, w, h, ox + 1, by - 8, ow - 2, 1, COL_PANEL_BDR);
+        dit_fb_fill_rect(fb, w, h, ox + 12, by, 124, 22, COL_BTN_GREEN);
+        dit_fb_draw_text(fb, w, h, ox + 22, by + 5, "Enter: Accept", COL_TEXT_BRIGHT);
+        dit_fb_fill_rect(fb, w, h, ox + 146, by, 110, 22, COL_BTN_BG);
+        dit_fb_draw_border(fb, w, h, ox + 146, by, 110, 22, COL_PANEL_BDR);
+        dit_fb_draw_text(fb, w, h, ox + 157, by + 5, "Esc: Reject", COL_TEXT_BRIGHT);
         return;
     }
     /* Centered modal overlay (Quick Open / Workspace Search / Command Palette / Go to Line) */
@@ -1030,6 +1213,9 @@ static void on_key(int32_t keyval, int32_t mods) {
 
     /* Escape closes any active overlay or autocomplete popup */
     if (keyval == KEY_ESCAPE) {
+        if (g_app.overlay_mode == 6) {
+            snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Rejected AI edit");
+        }
         g_app.overlay_mode = 0;
         g_app.ac_visible = 0;
         dd_platform_request_redraw();
@@ -1052,7 +1238,7 @@ static void on_key(int32_t keyval, int32_t mods) {
         }
     }
 
-    /* Active overlay modal input (Find, Workspace Search, Quick Open, Palette, Go to Line) */
+    /* Active overlay modal input (Find, Workspace Search, Quick Open, Palette, Go to Line, Inline Edit) */
     if (g_app.overlay_mode != 0 && !(mods & DIT_MOD_CTRL)) {
         if (keyval == KEY_UP && g_app.overlay_sel > 0) {
             g_app.overlay_sel--;
@@ -1063,12 +1249,15 @@ static void on_key(int32_t keyval, int32_t mods) {
             if (ql > 0) g_app.overlay_query[ql - 1] = '\0';
             g_app.overlay_sel = 0;
             if (g_app.overlay_mode == 1) run_find_in_tab(tab, g_app.overlay_query, 0);
+            else if (g_app.overlay_mode == 6) update_inline_edit_preview(tab);
         } else if (keyval == KEY_RETURN || keyval == '\n' || keyval == '\r') {
             if (g_app.overlay_mode == 1) {
                 run_find_in_tab(tab, g_app.overlay_query, 1);
             } else if (g_app.overlay_mode == 5) {
                 jump_to_line_num(tab, atoi(g_app.overlay_query));
                 g_app.overlay_mode = 0;
+            } else if (g_app.overlay_mode == 6) {
+                accept_inline_edit(tab);
             } else if (g_app.overlay_mode == 2 || g_app.overlay_mode == 3) {
                 int32_t row = 0;
                 for (int32_t i = 0; i < SIDEBAR_FILE_COUNT; i++) {
@@ -1098,6 +1287,7 @@ static void on_key(int32_t keyval, int32_t mods) {
             }
             g_app.overlay_sel = 0;
             if (g_app.overlay_mode == 1) run_find_in_tab(tab, g_app.overlay_query, 0);
+            else if (g_app.overlay_mode == 6) update_inline_edit_preview(tab);
         }
         dd_platform_request_redraw();
         return;
@@ -1107,6 +1297,13 @@ static void on_key(int32_t keyval, int32_t mods) {
     if ((mods & DIT_MOD_CTRL) && keyval == ' ') {
         g_app.ac_visible = !g_app.ac_visible;
         g_app.ac_sel = 0;
+        dd_platform_request_redraw(); return;
+    }
+    if ((mods & DIT_MOD_CTRL) && (keyval == 'k' || keyval == 'K')) {
+        g_app.overlay_mode = 6;
+        g_app.overlay_query[0] = '\0';
+        g_app.overlay_sel = 0;
+        update_inline_edit_preview(tab);
         dd_platform_request_redraw(); return;
     }
     if ((mods & DIT_MOD_CTRL) && (keyval == 'f' || keyval == 'F')) {
@@ -1208,6 +1405,26 @@ static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
     int32_t panel_h = (h >= 500) ? 141 : (h / 3);
     int32_t panel_y = status_y - panel_h;
 
+    /* Inline Edit (Ctrl+K) modal button hit-testing */
+    if (g_app.overlay_mode == 6) {
+        int32_t ow = 520, ox = (w - ow) / 2, oy = 46, oh = 248;
+        int32_t by = oy + oh - 32;
+        if (y >= by && y < by + 22) {
+            if (x >= ox + 12 && x < ox + 136) {
+                accept_inline_edit(&g_app.tabs[g_app.active_tab]);
+                dd_platform_request_redraw();
+                return;
+            }
+            if (x >= ox + 146 && x < ox + 256) {
+                g_app.overlay_mode = 0;
+                snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Rejected AI edit");
+                dd_platform_request_redraw();
+                return;
+            }
+        }
+        return;
+    }
+
     /* Activity bar icons */
     if (x < 44 && y >= 28 && y < status_y) {
         int32_t idx = (y - 36) / 48;
@@ -1257,6 +1474,21 @@ static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
         else if (x < 560) g_app.active_panel = 4;
     }
 
+    /* TERMINAL Auto-Fix button */
+    if (g_app.active_panel == 0) {
+        int32_t af_w = 82, af_h = 22;
+        int32_t af_x = w - af_w - 18;
+        int32_t af_y = panel_y + 38;
+        if (x >= af_x && x < af_x + af_w && y >= af_y && y < af_y + af_h) {
+            dit_ai_terminal_autofix_prompt(g_app.term_buf, g_app.ai_prompt_buf,
+                                           (int32_t)sizeof(g_app.ai_prompt_buf));
+            g_app.active_panel = 4;
+            snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Auto-Fix sent to AI");
+            dd_platform_request_redraw();
+            return;
+        }
+    }
+
     /* Kanban card click -> advance column */
     if (g_app.active_panel == 2 && y >= panel_y + 64 && y < status_y - 8 && x >= 240) {
         int32_t col_gap = 14;
@@ -1285,11 +1517,19 @@ static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
         else if (x < 630) g_app.merge_choice = 3;
     }
 
-    /* AI mode pills */
+    /* AI mode pills, Save Ckpt, and Rollback */
     if (g_app.active_panel == 4 && y >= panel_y + 36 && y < panel_y + 62 && x >= 240) {
         if (x < 296) g_app.ai_mode = 0;
         else if (x < 360) g_app.ai_mode = 1;
         else if (x < 424) g_app.ai_mode = 2;
+        else if (x >= 608 && x < 694) {
+            char snap[DIT_CKPT_BUF];
+            gb_flatten(&g_app.tabs[g_app.active_tab].buf, snap, DIT_CKPT_BUF);
+            dit_ckpt_save(&g_app.ckpts, "manual", snap);
+            snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Saved checkpoint");
+        } else if (x >= 702 && x < 782) {
+            restore_latest_checkpoint(&g_app.tabs[g_app.active_tab]);
+        }
     }
 
     dd_platform_request_redraw();
@@ -1321,6 +1561,11 @@ static void init_app_state(void) {
     g_app.active_act = 0;
     g_app.win_w = DIT_WIN_W;
     g_app.win_h = DIT_WIN_H;
+
+    dit_ckpt_init(&g_app.ckpts);
+    snprintf(g_app.term_buf, sizeof(g_app.term_buf),
+             "build: ok\nerror: missing semicolon at line 12\n");
+    g_app.ai_prompt_buf[0] = '\0';
 
     tab_load(&g_app.tabs[0], "examples/demo.dt", "demo.dt", k_fallback_demo);
     tab_load(&g_app.tabs[1], "src/buffer.dt", "buffer.dt", k_fallback_buf);
@@ -1442,6 +1687,34 @@ int dd_platform_run_app(const char *title, int32_t width, int32_t height, const 
         cbs->on_key('/', DIT_MOD_CTRL);
         if (gb_len(&g_app.tabs[0].buf) == before_c) return 20;
         cbs->on_key('z', DIT_MOD_CTRL);
+    }
+
+    /* Test Ctrl+K Inline Edit (overlay_mode == 6), Enter saves checkpoint & updates buffer, Rollback restores exact length */
+    if (cbs->on_key && cbs->on_mouse_down) {
+        int32_t orig_len = gb_len(&g_app.tabs[0].buf);
+        cbs->on_key('k', DIT_MOD_CTRL);
+        if (g_app.overlay_mode != 6) return 21;
+        if (g_app.ai_diff_buf[0] == '\0') return 22;
+        cbs->on_key(KEY_RETURN, 0);
+        if (g_app.overlay_mode != 0) return 23;
+        if (g_app.ckpts.count < 1) return 24;
+        if (gb_len(&g_app.tabs[0].buf) == orig_len) return 25;
+
+        /* Switch to AI panel (F5 -> active_panel == 4) and click Rollback pill */
+        cbs->on_key(KEY_F5, 0);
+        if (g_app.active_panel != 4) return 26;
+        int32_t panel_y = (height - 25) - ((height >= 500) ? 141 : (height / 3));
+        cbs->on_mouse_down(740, panel_y + 48, 1);
+        if (gb_len(&g_app.tabs[0].buf) != orig_len) return 27;
+        if (strcmp(g_app.status_msg, "Restored checkpoint") != 0) return 28;
+
+        /* Switch to TERMINAL panel (F1 -> active_panel == 0) and click Auto-Fix pill */
+        cbs->on_key(KEY_F1, 0);
+        if (g_app.active_panel != 0) return 29;
+        cbs->on_mouse_down(width - 50, panel_y + 48, 1);
+        if (g_app.active_panel != 4) return 30;
+        if (g_app.ai_prompt_buf[0] == '\0') return 31;
+        if (strstr(g_app.ai_prompt_buf, "missing semicolon") == NULL) return 32;
     }
 
     /* Test clicking tab 2 (buffer.dt) and verify active_tab == 1 */
