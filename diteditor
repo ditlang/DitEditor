@@ -132,6 +132,30 @@ EOF
     clang -O2 desktop/cli_main.c desktop/lsp_client.c desktop/pty_shell.c desktop/platform_tui.c desktop/tui_main.c build/dit_engine.o -o build/diteditor-cli
     ./build/diteditor-cli "$@"
     ;;
+  dd-check)
+    [ -n "$DITC_BIN" ] || { echo "error: ditc not found. Build Dit/build/ditc or set DITC=/path/to/ditc" >&2; exit 1; }
+    mkdir -p build
+    expand_dit "src/desktop_v2.dt" "build/desktop_v2.lib.dt"
+    "$DITC_BIN" < "build/desktop_v2.lib.dt" > "build/desktop_v2.lib.ll"
+    clang -O2 -Wno-override-module -c -x ir "build/desktop_v2.lib.ll" -o "build/desktop_v2.o"
+    clang -O2 -std=c99 -Wall -Wextra -DDIT_DD_HEADLESS_TEST desktop/ditdesktop_app.c build/desktop_v2.o -o build/diteditor-dd-check
+    ./build/diteditor-dd-check && echo "ok: DitDesktop + pure-Dit desktop_v2.dt bridge verified (pixel 0,0 = #323233)"
+    ls -lh build/desktop_v2.o build/diteditor-dd-check
+    ;;
+  dd-app)
+    [ -n "$DITC_BIN" ] || { echo "error: ditc not found. Build Dit/build/ditc or set DITC=/path/to/ditc" >&2; exit 1; }
+    mkdir -p build
+    expand_dit "src/desktop_v2.dt" "build/desktop_v2.lib.dt"
+    "$DITC_BIN" < "build/desktop_v2.lib.dt" > "build/desktop_v2.lib.ll"
+    clang -O2 -Wno-override-module -c -x ir "build/desktop_v2.lib.ll" -o "build/desktop_v2.o"
+    if [ "$(uname -s)" = "Linux" ]; then
+      clang -O2 -std=c99 desktop/ditdesktop_app.c "$ROOT/../DitDesktop/src/linux/dit_desktop_linux.c" build/desktop_v2.o $(pkg-config --cflags --libs gtk4) -o build/diteditor-dd
+      ./build/diteditor-dd
+    else
+      echo "error: dd-app currently supports Linux GTK4 (use ./diteditor app on macOS or dd-check headless)" >&2
+      exit 1
+    fi
+    ;;
   run)
     "$DIT_BIN" run examples/demo.dt
     ;;
