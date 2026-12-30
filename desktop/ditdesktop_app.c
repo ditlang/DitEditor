@@ -136,6 +136,13 @@ typedef struct {
     int32_t find_match_count;
     int32_t ac_visible;
     int32_t ac_sel;
+    /* Cross-platform context menu: ctx_kind 0=none, 1=editor, 2=tab, 3=explorer */
+    int32_t ctx_visible;
+    int32_t ctx_kind;
+    int32_t ctx_x;
+    int32_t ctx_y;
+    int32_t ctx_sel;
+    int32_t ctx_target_idx;
     char ai_diff_buf[2048];
     char ai_before_buf[DIT_CKPT_BUF];
     char ai_after_buf[DIT_CKPT_BUF];
@@ -1201,9 +1208,177 @@ static void draw_overlays(uint8_t *fb, int32_t w, int32_t h) {
     }
 }
 
+/* --- Cross-Platform Context Menu (Right-Click: Editor, Tab Bar, Explorer) --- */
+#define CTX_W 236
+#define CTX_ROW_H 20
+
+static const char *k_ctx_editor[] = {
+    "Autocomplete       ^Space",
+    "Inline AI Edit     ^K",
+    "Find in File       ^F",
+    "Search Workspace   ^+F",
+    "Go to Line         ^G",
+    "Toggle Comment     ^/",
+    "Save Checkpoint",
+    "Rollback Checkpoint",
+    "Save File          ^S",
+    "Command Palette    ^+P",
+};
+#define CTX_EDITOR_COUNT 10
+
+static const char *k_ctx_tab[] = {
+    "Save File          ^S",
+    "Reload from Disk",
+    "Command Palette    ^+P",
+};
+#define CTX_TAB_COUNT 3
+
+static const char *k_ctx_explorer[] = {
+    "Open File",
+    "Toggle Collapse",
+    "Quick Open         ^P",
+    "Search Workspace   ^+F",
+};
+#define CTX_EXPLORER_COUNT 4
+
+static int32_t ctx_item_count(int32_t kind) {
+    if (kind == 1) return CTX_EDITOR_COUNT;
+    if (kind == 2) return CTX_TAB_COUNT;
+    if (kind == 3) return CTX_EXPLORER_COUNT;
+    return 0;
+}
+
+static const char *ctx_item_label(int32_t kind, int32_t idx) {
+    if (kind == 1 && idx >= 0 && idx < CTX_EDITOR_COUNT) return k_ctx_editor[idx];
+    if (kind == 2 && idx >= 0 && idx < CTX_TAB_COUNT) return k_ctx_tab[idx];
+    if (kind == 3 && idx >= 0 && idx < CTX_EXPLORER_COUNT) return k_ctx_explorer[idx];
+    return "";
+}
+
+static void ctx_menu_bounds(int32_t w, int32_t h, int32_t *ox, int32_t *oy, int32_t *ow, int32_t *oh) {
+    int32_t cnt = ctx_item_count(g_app.ctx_kind);
+    *ow = CTX_W;
+    *oh = 8 + cnt * CTX_ROW_H;
+    int32_t x = g_app.ctx_x;
+    int32_t y = g_app.ctx_y;
+    if (x + *ow > w - 4) x = w - *ow - 4;
+    if (y + *oh > h - 4) y = h - *oh - 4;
+    if (x < 4) x = 4;
+    if (y < 4) y = 4;
+    *ox = x;
+    *oy = y;
+}
+
+static void execute_ctx_action(int32_t kind, int32_t idx) {
+    EditorTab *tab = &g_app.tabs[g_app.active_tab];
+    g_app.ctx_visible = 0;
+
+    if (kind == 1) {
+        switch (idx) {
+            case 0: g_app.ac_visible = 1; g_app.ac_sel = 0; break;
+            case 1:
+                g_app.overlay_mode = 6;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                update_inline_edit_preview(tab);
+                break;
+            case 2:
+                g_app.overlay_mode = 1;
+                g_app.overlay_query[0] = '\0';
+                g_app.find_match_count = 0;
+                break;
+            case 3:
+                g_app.overlay_mode = 2;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                break;
+            case 4:
+                g_app.overlay_mode = 5;
+                g_app.overlay_query[0] = '\0';
+                break;
+            case 5: toggle_line_comment(tab); break;
+            case 6: {
+                char snap[DIT_CKPT_BUF];
+                gb_flatten(&tab->buf, snap, DIT_CKPT_BUF);
+                dit_ckpt_save(&g_app.ckpts, "manual", snap);
+                snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Saved checkpoint");
+                break;
+            }
+            case 7: restore_latest_checkpoint(tab); break;
+            case 8: tab_save(tab); break;
+            case 9:
+                g_app.overlay_mode = 4;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                break;
+            default: break;
+        }
+    } else if (kind == 2) {
+        if (g_app.ctx_target_idx >= 0 && g_app.ctx_target_idx < DIT_MAX_TABS) {
+            g_app.active_tab = g_app.ctx_target_idx;
+            tab = &g_app.tabs[g_app.active_tab];
+        }
+        switch (idx) {
+            case 0: tab_save(tab); break;
+            case 1:
+                tab_load(tab, tab->path, tab->label, ";; File not found\n");
+                snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Reloaded %s", tab->label);
+                break;
+            case 2:
+                g_app.overlay_mode = 4;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                break;
+            default: break;
+        }
+    } else if (kind == 3) {
+        switch (idx) {
+            case 0:
+                if (g_app.ctx_target_idx >= 0 && g_app.ctx_target_idx < SIDEBAR_FILE_COUNT) {
+                    const char *fpath = k_sidebar_files[g_app.ctx_target_idx];
+                    const char *slash = strrchr(fpath, '/');
+                    tab_load(tab, fpath, slash ? slash + 1 : fpath, ";; File not found\n");
+                }
+                break;
+            case 1: g_app.explorer_collapsed = !g_app.explorer_collapsed; break;
+            case 2:
+                g_app.overlay_mode = 3;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                break;
+            case 3:
+                g_app.overlay_mode = 2;
+                g_app.overlay_query[0] = '\0';
+                g_app.overlay_sel = 0;
+                break;
+            default: break;
+        }
+    }
+}
+
+static void draw_context_menu(uint8_t *fb, int32_t w, int32_t h) {
+    if (!g_app.ctx_visible) return;
+    int32_t cnt = ctx_item_count(g_app.ctx_kind);
+    if (cnt <= 0) return;
+    int32_t ox = 0, oy = 0, ow = 0, oh = 0;
+    ctx_menu_bounds(w, h, &ox, &oy, &ow, &oh);
+    dit_fb_fill_rect(fb, w, h, ox + 2, oy + 2, ow, oh, 0x101010);
+    dit_fb_fill_rect(fb, w, h, ox, oy, ow, oh, COL_SIDEBAR);
+    dit_fb_draw_border(fb, w, h, ox, oy, ow, oh, COL_ACCENT);
+    for (int32_t i = 0; i < cnt; i++) {
+        int32_t ry = oy + 4 + i * CTX_ROW_H;
+        if (i == g_app.ctx_sel) {
+            dit_fb_fill_rect(fb, w, h, ox + 3, ry, ow - 6, CTX_ROW_H - 1, COL_ACCENT);
+        }
+        dit_fb_draw_text_max(fb, w, h, ox + 10, ry + 4, ctx_item_label(g_app.ctx_kind, i),
+                             (ow - 20) / DIT_FONT_W, (i == g_app.ctx_sel) ? COL_TEXT_BRIGHT : COL_TEXT);
+    }
+}
+
 static void on_draw(void *ctx, int32_t width, int32_t height) {
     render_frame(width, height);
     draw_overlays(g_app.fb, g_app.fb_w, g_app.fb_h);
+    draw_context_menu(g_app.fb, g_app.fb_w, g_app.fb_h);
     dd_blit_rgb24(ctx, g_app.fb, g_app.fb_w, g_app.fb_h);
 }
 
@@ -1211,15 +1386,33 @@ static void on_key(int32_t keyval, int32_t mods) {
     g_app.last_key = keyval;
     EditorTab *tab = &g_app.tabs[g_app.active_tab];
 
-    /* Escape closes any active overlay or autocomplete popup */
+    /* Escape closes any active overlay, autocomplete popup, or context menu */
     if (keyval == KEY_ESCAPE) {
         if (g_app.overlay_mode == 6) {
             snprintf(g_app.status_msg, sizeof(g_app.status_msg), "Rejected AI edit");
         }
         g_app.overlay_mode = 0;
         g_app.ac_visible = 0;
+        g_app.ctx_visible = 0;
         dd_platform_request_redraw();
         return;
+    }
+
+    /* Context menu keyboard navigation */
+    if (g_app.ctx_visible) {
+        int32_t cnt = ctx_item_count(g_app.ctx_kind);
+        if (cnt > 0 && keyval == KEY_UP) {
+            g_app.ctx_sel = (g_app.ctx_sel + cnt - 1) % cnt;
+            dd_platform_request_redraw(); return;
+        }
+        if (cnt > 0 && keyval == KEY_DOWN) {
+            g_app.ctx_sel = (g_app.ctx_sel + 1) % cnt;
+            dd_platform_request_redraw(); return;
+        }
+        if (keyval == KEY_RETURN || keyval == '\n' || keyval == '\r') {
+            execute_ctx_action(g_app.ctx_kind, g_app.ctx_sel);
+            dd_platform_request_redraw(); return;
+        }
     }
 
     /* Autocomplete popup handling */
@@ -1395,7 +1588,6 @@ static void on_key(int32_t keyval, int32_t mods) {
 }
 
 static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
-    (void)button;
     g_app.mouse_x = x;
     g_app.mouse_y = y;
 
@@ -1404,6 +1596,52 @@ static void on_mouse_down(int32_t x, int32_t y, int32_t button) {
     int32_t status_y = h - 25;
     int32_t panel_h = (h >= 500) ? 141 : (h / 3);
     int32_t panel_y = status_y - panel_h;
+
+    /* If context menu is open, handle click inside item or dismiss */
+    if (g_app.ctx_visible && button != 3) {
+        int32_t ox = 0, oy = 0, ow = 0, oh = 0;
+        ctx_menu_bounds(w, h, &ox, &oy, &ow, &oh);
+        if (x >= ox && x < ox + ow && y >= oy && y < oy + oh) {
+            int32_t idx = (y - (oy + 4)) / CTX_ROW_H;
+            if (idx >= 0 && idx < ctx_item_count(g_app.ctx_kind)) {
+                execute_ctx_action(g_app.ctx_kind, idx);
+                dd_platform_request_redraw();
+                return;
+            }
+        }
+        g_app.ctx_visible = 0;
+        dd_platform_request_redraw();
+        return;
+    }
+
+    /* Right-click (button 3) opens cross-platform context menu */
+    if (button == 3) {
+        g_app.ctx_x = x;
+        g_app.ctx_y = y;
+        g_app.ctx_sel = 0;
+        g_app.ctx_target_idx = -1;
+        if (y >= 28 && y < 62 && x >= 224) {
+            g_app.ctx_kind = 2; /* Tab bar */
+            if (x < 354) g_app.ctx_target_idx = 0;
+            else if (x < 468) g_app.ctx_target_idx = 1;
+            else if (x < 566) g_app.ctx_target_idx = 2;
+            g_app.ctx_visible = 1;
+        } else if (x >= 44 && x < 224 && y >= 28 && y < status_y) {
+            g_app.ctx_kind = 3; /* Explorer */
+            if (!g_app.explorer_collapsed && y >= 80) {
+                int32_t idx = (y - 80) / 24;
+                if (idx >= 0 && idx < SIDEBAR_FILE_COUNT) g_app.ctx_target_idx = idx;
+            }
+            g_app.ctx_visible = 1;
+        } else if (x >= 224 && y >= 62 && y < panel_y) {
+            g_app.ctx_kind = 1; /* Editor */
+            g_app.ctx_visible = 1;
+        } else {
+            g_app.ctx_visible = 0;
+        }
+        dd_platform_request_redraw();
+        return;
+    }
 
     /* Inline Edit (Ctrl+K) modal button hit-testing */
     if (g_app.overlay_mode == 6) {
@@ -1539,6 +1777,19 @@ static void on_mouse_move(int32_t x, int32_t y, int32_t button) {
     (void)button;
     g_app.mouse_x = x;
     g_app.mouse_y = y;
+    if (g_app.ctx_visible) {
+        int32_t w = g_app.win_w > 0 ? g_app.win_w : DIT_WIN_W;
+        int32_t h = g_app.win_h > 0 ? g_app.win_h : DIT_WIN_H;
+        int32_t ox = 0, oy = 0, ow = 0, oh = 0;
+        ctx_menu_bounds(w, h, &ox, &oy, &ow, &oh);
+        if (x >= ox && x < ox + ow && y >= oy + 4 && y < oy + oh - 4) {
+            int32_t idx = (y - (oy + 4)) / CTX_ROW_H;
+            if (idx >= 0 && idx < ctx_item_count(g_app.ctx_kind) && idx != g_app.ctx_sel) {
+                g_app.ctx_sel = idx;
+                dd_platform_request_redraw();
+            }
+        }
+    }
 }
 
 static void on_scroll(int32_t dx, int32_t dy) {
@@ -1715,6 +1966,30 @@ int dd_platform_run_app(const char *title, int32_t width, int32_t height, const 
         if (g_app.active_panel != 4) return 30;
         if (g_app.ai_prompt_buf[0] == '\0') return 31;
         if (strstr(g_app.ai_prompt_buf, "missing semicolon") == NULL) return 32;
+    }
+
+    /* Test cross-platform right-click context menu (button == 3): Editor, Tab bar, Explorer */
+    if (cbs->on_mouse_down && cbs->on_key) {
+        /* Editor right-click opens kind=1; Down x2 -> Find in File, Enter opens Find overlay */
+        cbs->on_mouse_down(400, 180, 3);
+        if (!g_app.ctx_visible || g_app.ctx_kind != 1) return 33;
+        cbs->on_key(KEY_DOWN, 0);
+        cbs->on_key(KEY_DOWN, 0);
+        cbs->on_key(KEY_RETURN, 0);
+        if (g_app.ctx_visible || g_app.overlay_mode != 1) return 34;
+        cbs->on_key(KEY_ESCAPE, 0);
+
+        /* Tab bar right-click opens kind=2 */
+        cbs->on_mouse_down(400, 40, 3);
+        if (!g_app.ctx_visible || g_app.ctx_kind != 2 || g_app.ctx_target_idx != 1) return 35;
+        cbs->on_key(KEY_ESCAPE, 0);
+        if (g_app.ctx_visible) return 36;
+
+        /* Explorer right-click opens kind=3 and outside click dismisses */
+        cbs->on_mouse_down(120, 90, 3);
+        if (!g_app.ctx_visible || g_app.ctx_kind != 3 || g_app.ctx_target_idx != 0) return 37;
+        cbs->on_mouse_down(700, 200, 1);
+        if (g_app.ctx_visible) return 38;
     }
 
     /* Test clicking tab 2 (buffer.dt) and verify active_tab == 1 */
