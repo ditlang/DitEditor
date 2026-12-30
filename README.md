@@ -2,7 +2,7 @@
 
 A lightweight, native code editor written in [Dit](https://github.com/ditlang/Dit) — built for people who love fast tools and want to see how far you can push a code editor without Electron.
 
-No Chromium, no Node.js, no gigabytes of JavaScript. The core engine and UI renderer compile straight to native code, keeping the CLI binary around **128 KB** (115 KB stripped) and cold startup under **5 ms**.
+No Chromium, no Node.js, no gigabytes of JavaScript. The core engine and UI renderer compile straight to lightweight native code with instant cold startup and built-in AI workflows.
 
 ---
 
